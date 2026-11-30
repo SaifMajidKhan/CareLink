@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models import CaregiverAlert, PatientCaregiver
 from app.services.caregiver_service import caregiver_has_access
 from app.services.audit_service import record_audit_event
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 class AlertAccessDeniedError(Exception):
     pass
@@ -95,8 +96,56 @@ def create_caregiver_alert(
     )
 
     if not commit:
-        # Flush within the caller's existing transaction.
-        # The evaluation endpoint owns the final commit.
+        if db.get_bind().dialect.name == "postgresql":
+            statement = (
+                pg_insert(CaregiverAlert)
+                .values(
+                    patient_id=patient_id,
+                    caregiver_id=caregiver_id,
+                    severity=severity,
+                    title=title,
+                    message=message,
+                    risk_score=assessment["risk_score"],
+                    assessment_fingerprint=fingerprint,
+                    is_acknowledged=False,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        "caregiver_id",
+                        "patient_id",
+                        "assessment_fingerprint",
+                    ]
+                )
+                .returning(CaregiverAlert.id)
+            )
+
+            inserted_id = db.execute(
+                statement
+            ).scalar_one_or_none()
+
+            if inserted_id is not None:
+                return db.get(
+                    CaregiverAlert,
+                    inserted_id,
+                )
+
+            existing = db.scalar(
+                select(CaregiverAlert).where(
+                    CaregiverAlert.patient_id == patient_id,
+                    CaregiverAlert.caregiver_id == caregiver_id,
+                    CaregiverAlert.assessment_fingerprint
+                    == fingerprint,
+                )
+            )
+
+            if existing is None:
+                raise RuntimeError(
+                    "Conflicting caregiver alert could not be retrieved"
+                )
+
+            return existing
+
+        # SQLite fallback
         db.add(alert)
         db.flush()
         return alert
