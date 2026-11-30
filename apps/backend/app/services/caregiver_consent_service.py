@@ -3,6 +3,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from datetime import datetime, timezone
 
 from app.models import (
     CaregiverRelationshipStatus,
@@ -115,3 +116,134 @@ def invite_caregiver(
     db.refresh(invitation)
 
     return invitation
+
+class CaregiverInvitationNotFoundError(Exception):
+    pass
+
+
+class InvalidInvitationStateError(Exception):
+    pass
+
+
+def respond_to_invitation(
+    db: Session,
+    caregiver_id: UUID,
+    invitation_id: UUID,
+    accept: bool,
+) -> PatientCaregiver:
+    """Accept or decline a pending caregiver invitation."""
+
+    try:
+        caregiver = db.scalar(
+            select(User).where(
+                User.id == caregiver_id,
+                User.role == UserRole.CAREGIVER,
+                User.is_active.is_(True),
+            )
+        )
+
+        if caregiver is None:
+            raise CaregiverNotFoundError()
+
+        invitation = db.scalar(
+            select(PatientCaregiver)
+            .where(
+                PatientCaregiver.id == invitation_id,
+                PatientCaregiver.caregiver_id == caregiver_id,
+            )
+            .with_for_update()
+        )
+
+        if invitation is None:
+            raise CaregiverInvitationNotFoundError()
+
+        if (
+            invitation.status
+            != CaregiverRelationshipStatus.PENDING
+        ):
+            raise InvalidInvitationStateError()
+
+        patient = db.scalar(
+            select(User).where(
+                User.id == invitation.patient_id,
+                User.role == UserRole.PATIENT,
+                User.is_active.is_(True),
+            )
+        )
+
+        if patient is None:
+            raise InvalidPatientError()
+
+        if accept:
+            invitation.status = (
+                CaregiverRelationshipStatus.ACCEPTED
+            )
+            invitation.is_active = True
+            action = "caregiver.invitation_accepted"
+
+        else:
+            invitation.status = (
+                CaregiverRelationshipStatus.DECLINED
+            )
+            invitation.is_active = False
+            action = "caregiver.invitation_declined"
+
+        invitation.responded_at = datetime.now(
+            timezone.utc
+        )
+
+        record_audit_event(
+            db=db,
+            actor_user_id=caregiver_id,
+            action=action,
+            entity_type="patient_caregiver",
+            entity_id=invitation.id,
+            details={
+                "patient_id": str(invitation.patient_id),
+                "status": invitation.status.value,
+            },
+        )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(invitation)
+
+    return invitation
+
+
+def list_caregiver_invitations(
+    db: Session,
+    caregiver_id: UUID,
+) -> list[PatientCaregiver]:
+    """List pending invitations belonging to a caregiver."""
+
+    caregiver = db.scalar(
+        select(User).where(
+            User.id == caregiver_id,
+            User.role == UserRole.CAREGIVER,
+            User.is_active.is_(True),
+        )
+    )
+
+    if caregiver is None:
+        raise CaregiverNotFoundError()
+
+    return list(
+        db.scalars(
+            select(PatientCaregiver)
+            .where(
+                PatientCaregiver.caregiver_id == caregiver_id,
+                PatientCaregiver.status
+                == CaregiverRelationshipStatus.PENDING,
+                PatientCaregiver.is_active.is_(False),
+            )
+            .order_by(
+                PatientCaregiver.created_at.desc(),
+                PatientCaregiver.id,
+            )
+        ).all()
+    )

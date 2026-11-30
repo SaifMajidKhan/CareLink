@@ -17,6 +17,10 @@ from app.services.caregiver_service import (
 from app.services.caregiver_consent_service import (
     CaregiverInvitationAlreadyExistsError,
     InvalidPatientError,
+    CaregiverInvitationNotFoundError,
+    InvalidInvitationStateError,
+    respond_to_invitation,
+    list_caregiver_invitations,
     invite_caregiver,
 )
 
@@ -217,3 +221,266 @@ def test_invitation_audit_failure_rolls_back(client):
         )
 
         assert relationship is None
+
+def test_caregiver_can_accept_invitation(client):
+    test_client, TestSession = client
+
+    patient_id, caregiver_id, email = (
+        setup_consent_accounts(test_client)
+    )
+
+    with TestSession() as db:
+        invitation = invite_caregiver(
+            db, patient_id, email
+        )
+
+        accepted = respond_to_invitation(
+            db, caregiver_id, invitation.id, True
+        )
+
+        assert accepted.status == (
+            CaregiverRelationshipStatus.ACCEPTED
+        )
+
+        assert accepted.is_active is True
+        assert accepted.responded_at is not None
+
+        assert caregiver_has_access(
+            db, caregiver_id, patient_id
+        ) is True
+
+
+def test_caregiver_can_decline_invitation(client):
+    test_client, TestSession = client
+
+    patient_id, caregiver_id, email = (
+        setup_consent_accounts(test_client)
+    )
+
+    with TestSession() as db:
+        invitation = invite_caregiver(
+            db, patient_id, email
+        )
+
+        declined = respond_to_invitation(
+            db, caregiver_id, invitation.id, False
+        )
+
+        assert declined.status == (
+            CaregiverRelationshipStatus.DECLINED
+        )
+
+        assert declined.is_active is False
+        assert declined.responded_at is not None
+
+        assert caregiver_has_access(
+            db, caregiver_id, patient_id
+        ) is False
+
+
+def test_unrelated_caregiver_cannot_accept(client):
+    test_client, TestSession = client
+
+    patient_id, _, email = (
+        setup_consent_accounts(test_client)
+    )
+
+    other_caregiver_id = create_account(
+        test_client,
+        "unrelatedcaregiver@example.com",
+        caregiver=True,
+    )
+
+    with TestSession() as db:
+        invitation = invite_caregiver(
+            db, patient_id, email
+        )
+
+        with pytest.raises(
+            CaregiverInvitationNotFoundError
+        ):
+            respond_to_invitation(
+                db,
+                other_caregiver_id,
+                invitation.id,
+                True,
+            )
+
+        db.refresh(invitation)
+
+        assert invitation.status == (
+            CaregiverRelationshipStatus.PENDING
+        )
+
+        assert invitation.is_active is False
+
+
+def test_accepted_invitation_cannot_be_accepted_again(client):
+    test_client, TestSession = client
+
+    patient_id, caregiver_id, email = (
+        setup_consent_accounts(test_client)
+    )
+
+    with TestSession() as db:
+        invitation = invite_caregiver(
+            db, patient_id, email
+        )
+
+        respond_to_invitation(
+            db, caregiver_id, invitation.id, True
+        )
+
+        with pytest.raises(InvalidInvitationStateError):
+            respond_to_invitation(
+                db, caregiver_id, invitation.id, True
+            )
+
+
+def test_declined_invitation_cannot_be_accepted(client):
+    test_client, TestSession = client
+
+    patient_id, caregiver_id, email = (
+        setup_consent_accounts(test_client)
+    )
+
+    with TestSession() as db:
+        invitation = invite_caregiver(
+            db, patient_id, email
+        )
+
+        respond_to_invitation(
+            db, caregiver_id, invitation.id, False
+        )
+
+        with pytest.raises(InvalidInvitationStateError):
+            respond_to_invitation(
+                db, caregiver_id, invitation.id, True
+            )
+
+
+def test_invitation_acceptance_creates_audit(client):
+    test_client, TestSession = client
+
+    patient_id, caregiver_id, email = (
+        setup_consent_accounts(test_client)
+    )
+
+    with TestSession() as db:
+        invitation = invite_caregiver(
+            db, patient_id, email
+        )
+
+        respond_to_invitation(
+            db, caregiver_id, invitation.id, True
+        )
+
+        audit = db.scalar(
+            select(AuditLog).where(
+                AuditLog.action
+                == "caregiver.invitation_accepted",
+                AuditLog.entity_id == str(invitation.id),
+            )
+        )
+
+        assert audit is not None
+        assert audit.actor_user_id == caregiver_id
+        assert audit.details["status"] == "accepted"
+        assert audit.details["patient_id"] == str(
+            patient_id
+        )
+
+
+def test_invitation_response_audit_failure_rolls_back(client):
+    test_client, TestSession = client
+
+    patient_id, caregiver_id, email = (
+        setup_consent_accounts(test_client)
+    )
+
+    with TestSession() as db:
+        invitation = invite_caregiver(
+            db, patient_id, email
+        )
+
+        invitation_id = invitation.id
+
+        with patch(
+            "app.services.caregiver_consent_service."
+            "record_audit_event",
+            side_effect=RuntimeError("Audit failure"),
+        ):
+            with pytest.raises(
+                RuntimeError,
+                match="Audit failure",
+            ):
+                respond_to_invitation(
+                    db,
+                    caregiver_id,
+                    invitation_id,
+                    True,
+                )
+
+        assert not db.in_transaction()
+
+        invitation = db.get(
+            PatientCaregiver,
+            invitation_id,
+        )
+
+        assert invitation.status == (
+            CaregiverRelationshipStatus.PENDING
+        )
+
+        assert invitation.is_active is False
+        assert invitation.responded_at is None
+
+
+def test_caregiver_lists_only_own_pending_invitations(client):
+    test_client, TestSession = client
+
+    patient_id, caregiver_id, email = (
+        setup_consent_accounts(test_client)
+    )
+
+    other_email = "secondcaregiver@example.com"
+
+    other_caregiver_id = create_account(
+        test_client,
+        other_email,
+        caregiver=True,
+    )
+
+    with TestSession() as db:
+        invitation = invite_caregiver(
+            db, patient_id, email
+        )
+
+        other_invitation = invite_caregiver(
+            db, patient_id, other_email
+        )
+
+        invitations = list_caregiver_invitations(
+            db, caregiver_id
+        )
+
+        assert len(invitations) == 1
+        assert invitations[0].id == invitation.id
+
+        respond_to_invitation(
+            db, caregiver_id, invitation.id, True
+        )
+
+        assert list_caregiver_invitations(
+            db, caregiver_id
+        ) == []
+
+        other_invitations = list_caregiver_invitations(
+            db, other_caregiver_id
+        )
+
+        assert len(other_invitations) == 1
+
+        assert other_invitations[0].id == (
+            other_invitation.id
+        )
