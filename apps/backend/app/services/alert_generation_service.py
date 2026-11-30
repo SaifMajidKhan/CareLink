@@ -5,7 +5,9 @@ from sqlalchemy.orm import Session
 
 from app.analytics.alert_engine import evaluate_caregiver_alert
 from app.models import PatientCaregiver, User, UserRole
-from app.services.alert_service import create_caregiver_alert
+from app.services.alert_service import (
+    create_caregiver_alert_with_status,
+)
 from app.services.risk_service import get_patient_risk_assessment
 
 
@@ -54,24 +56,12 @@ def generate_patient_caregiver_alerts(
                 User.role == UserRole.CAREGIVER,
                 User.is_active.is_(True),
             )
+            .order_by(PatientCaregiver.caregiver_id)
         ).all()
     )
 
-    from app.models import CaregiverAlert
-    from app.services.alert_service import assessment_fingerprint
-
-    fingerprint = assessment_fingerprint(assessment)
-
     for caregiver_id in caregivers:
-        existing = db.scalar(
-            select(CaregiverAlert).where(
-                CaregiverAlert.patient_id == patient_id,
-                CaregiverAlert.caregiver_id == caregiver_id,
-                CaregiverAlert.assessment_fingerprint == fingerprint,
-            )
-        )
-
-        create_caregiver_alert(
+        _, created = create_caregiver_alert_with_status(
             db=db,
             patient_id=patient_id,
             caregiver_id=caregiver_id,
@@ -84,12 +74,12 @@ def generate_patient_caregiver_alerts(
 
         result["caregivers_processed"] += 1
 
-        if existing is None:
+        if created:
             result["alerts_created"] += 1
         else:
             result["alerts_existing"] += 1
 
-        if commit:
-            db.commit()
+    if commit:
+        db.commit()
 
     return result

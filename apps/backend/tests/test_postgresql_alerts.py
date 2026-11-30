@@ -12,6 +12,11 @@ from app.models import (
     PatientCaregiver,
     CaregiverAlert,
 )
+from unittest.mock import patch
+
+from app.services.alert_generation_service import (
+    generate_patient_caregiver_alerts,
+)
 from app.services.alert_service import create_caregiver_alert
 from tests.test_alert_service import sample_assessment
 from tests.test_postgresql_integration import pg_engine
@@ -228,3 +233,91 @@ def test_postgresql_concurrent_alerts(pg_engine, pg_accounts):
         )
 
         assert len(alerts) == 1
+
+def test_postgresql_generation_counts(pg_engine, pg_accounts):
+    patient_id, caregiver_id = pg_accounts
+
+    with patch(
+        "app.services.alert_generation_service.get_patient_risk_assessment",
+        return_value=sample_assessment(),
+    ):
+        with Session(pg_engine) as db:
+            first = generate_patient_caregiver_alerts(
+                db, patient_id
+            )
+
+        with Session(pg_engine) as db:
+            second = generate_patient_caregiver_alerts(
+                db, patient_id
+            )
+
+    assert first["caregivers_processed"] == 1
+    assert first["alerts_created"] == 1
+    assert first["alerts_existing"] == 0
+
+    assert second["caregivers_processed"] == 1
+    assert second["alerts_created"] == 0
+    assert second["alerts_existing"] == 1
+
+    with Session(pg_engine) as db:
+        assert len(
+            get_patient_alerts(
+                db, patient_id, caregiver_id
+            )
+        ) == 1
+
+
+def test_postgresql_concurrent_generation_counts(
+    pg_engine,
+    pg_accounts,
+):
+    patient_id, caregiver_id = pg_accounts
+
+    barrier = Barrier(2)
+
+    def worker():
+        with Session(pg_engine) as db:
+            db.execute(
+                text("SET LOCAL statement_timeout = '10s'")
+            )
+
+            barrier.wait(timeout=10)
+
+            return generate_patient_caregiver_alerts(
+                db, patient_id
+            )
+
+    with patch(
+        "app.services.alert_generation_service.get_patient_risk_assessment",
+        return_value=sample_assessment(),
+    ):
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(worker)
+            second = executor.submit(worker)
+
+            results = [
+                first.result(timeout=30),
+                second.result(timeout=30),
+            ]
+
+    assert sum(
+        result["alerts_created"]
+        for result in results
+    ) == 1
+
+    assert sum(
+        result["alerts_existing"]
+        for result in results
+    ) == 1
+
+    assert all(
+        result["caregivers_processed"] == 1
+        for result in results
+    )
+
+    with Session(pg_engine) as db:
+        assert len(
+            get_patient_alerts(
+                db, patient_id, caregiver_id
+            )
+        ) == 1
