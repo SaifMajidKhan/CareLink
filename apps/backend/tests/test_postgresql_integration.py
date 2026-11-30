@@ -69,7 +69,7 @@ def test_postgresql_schema_is_migrated(pg_engine):
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
 
-    assert revision == "7e4cc329d468"
+    assert revision == "ace9ffdbdf37"
 
 
 @pytest.mark.postgresql
@@ -112,3 +112,46 @@ def test_postgresql_audit_rollback(pg_engine):
         )
 
         assert stored is None
+
+@pytest.mark.postgresql
+def test_postgresql_caregiver_consent_schema(pg_engine):
+    """Verify caregiver consent columns and constraints."""
+
+    inspector = inspect(pg_engine)
+
+    columns = {
+        column["name"]: column
+        for column in inspector.get_columns(
+            "patient_caregivers"
+        )
+    }
+
+    assert "status" in columns
+    assert "responded_at" in columns
+
+    assert columns["status"]["nullable"] is True
+    assert columns["responded_at"]["nullable"] is True
+
+    constraints = inspector.get_check_constraints(
+        "patient_caregivers"
+    )
+
+    consent_constraint = next(
+        (
+            constraint
+            for constraint in constraints
+            if constraint["name"]
+            == "ck_patient_caregivers_ck_caregiver_relationship_status"
+        ),
+        None,
+    )
+
+    assert consent_constraint is not None
+
+    for status in (
+        "pending",
+        "accepted",
+        "declined",
+        "revoked",
+    ):
+        assert status in consent_constraint["sqltext"]

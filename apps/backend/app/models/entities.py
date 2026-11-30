@@ -31,6 +31,11 @@ class UserRole(str, Enum):
     COORDINATOR = "coordinator"
     ADMIN = "admin"
 
+class CaregiverRelationshipStatus(str, Enum):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+    REVOKED = "revoked"
 
 class AdherenceStatus(str, Enum):
     TAKEN = "taken"
@@ -102,6 +107,24 @@ class PatientCaregiver(Base):
     )
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False
+    )
+    status: Mapped[CaregiverRelationshipStatus | None] = mapped_column(
+        SQLAlchemyEnum(
+            CaregiverRelationshipStatus,
+            values_callable=lambda enum: [
+                item.value for item in enum
+            ],
+            native_enum=False,
+            length=20,
+            create_constraint=True,
+            name="ck_caregiver_relationship_status",
+        ),
+        nullable=True,
+    )
+
+    responded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False

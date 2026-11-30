@@ -7,6 +7,7 @@ from app.models.entities import (
     Medication,
     MedicationSchedule,
     PatientCaregiver,
+    CaregiverRelationshipStatus,
     User,
     UserRole,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "User",
     "UserRole",
     "PatientCaregiver",
+    "CaregiverRelationshipStatus",
     "Medication",
     "MedicationSchedule",
     "AdherenceEvent",
