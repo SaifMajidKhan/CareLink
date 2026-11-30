@@ -82,23 +82,39 @@ def link_caregiver(
         is_active=True,
     )
 
-    db.add(relationship)
-    db.flush()
-
-    record_audit_event(
-        db=db,
-        actor_user_id=patient_id,
-        action="caregiver.linked",
-        entity_type="patient_caregiver",
-        entity_id=relationship.id,
-        details={"caregiver_id": str(caregiver.id)},
-    )
-
     try:
+        db.add(relationship)
+        db.flush()
+
+        record_audit_event(
+            db=db,
+            actor_user_id=patient_id,
+            action="caregiver.linked",
+            entity_type="patient_caregiver",
+            entity_id=relationship.id,
+            details={"caregiver_id": str(caregiver.id)},
+        )
+
         db.commit()
+
     except IntegrityError:
         db.rollback()
-        raise CaregiverAlreadyLinkedError()
+
+        existing = db.scalar(
+            select(PatientCaregiver).where(
+                PatientCaregiver.patient_id == patient_id,
+                PatientCaregiver.caregiver_id == caregiver.id,
+            )
+        )
+
+        if existing is not None:
+            raise CaregiverAlreadyLinkedError()
+
+        raise
+
+    except Exception:
+        db.rollback()
+        raise
 
     db.refresh(relationship)
 
