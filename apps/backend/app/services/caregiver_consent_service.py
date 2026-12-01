@@ -70,6 +70,7 @@ def invite_caregiver(
                 PatientCaregiver.caregiver_id == caregiver_id,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
         previous_invitation_id = None
@@ -139,8 +140,22 @@ def invite_caregiver(
 
         db.commit()
 
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
+
+        constraint_name = getattr(
+            getattr(exc.orig, "diag", None),
+            "constraint_name",
+            None,
+        )
+
+        if constraint_name == (
+            "uq_patient_caregivers_patient_caregiver"
+        ):
+            raise (
+                CaregiverInvitationAlreadyExistsError()
+            ) from exc
+
         raise
 
     except Exception:
@@ -186,6 +201,7 @@ def respond_to_invitation(
                 PatientCaregiver.caregiver_id == caregiver_id,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
         if invitation is None:
@@ -308,6 +324,7 @@ def revoke_caregiver_consent(
                 PatientCaregiver.caregiver_id == caregiver_id,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
         if relationship is None:
