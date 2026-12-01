@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -72,34 +72,68 @@ def invite_caregiver(
             .with_for_update()
         )
 
+        previous_invitation_id = None
+
         if existing is not None:
 
             if existing.is_active:
                 raise CaregiverAlreadyLinkedError()
 
-            raise CaregiverInvitationAlreadyExistsError()
+            if existing.status not in (
+                CaregiverRelationshipStatus.DECLINED,
+                CaregiverRelationshipStatus.REVOKED,
+            ):
+                raise CaregiverInvitationAlreadyExistsError()
 
-        invitation = PatientCaregiver(
-            patient_id=patient_id,
-            caregiver_id=caregiver_id,
-            relationship_type=relationship_type,
-            status=CaregiverRelationshipStatus.PENDING,
-            is_active=False,
-            responded_at=None,
-        )
+            previous_invitation_id = str(existing.id)
 
-        db.add(invitation)
+            existing.id = uuid4()
+
+            existing.relationship_type = relationship_type
+
+            existing.status = (
+                CaregiverRelationshipStatus.PENDING
+            )
+
+            existing.is_active = False
+            existing.responded_at = None
+
+            existing.created_at = datetime.now(
+                timezone.utc
+            )
+
+            invitation = existing
+
+        else:
+            invitation = PatientCaregiver(
+                patient_id=patient_id,
+                caregiver_id=caregiver_id,
+                relationship_type=relationship_type,
+                status=CaregiverRelationshipStatus.PENDING,
+                is_active=False,
+                responded_at=None,
+            )
+
+            db.add(invitation)
+
         db.flush()
 
         record_audit_event(
             db=db,
             actor_user_id=patient_id,
-            action="caregiver.invited",
+            action=(
+                "caregiver.reinvited"
+                if previous_invitation_id is not None
+                else "caregiver.invited"
+            ),
             entity_type="patient_caregiver",
             entity_id=invitation.id,
             details={
                 "caregiver_id": str(caregiver_id),
                 "status": "pending",
+                "previous_invitation_id": (
+                    previous_invitation_id
+                ),
             },
         )
 
@@ -247,3 +281,77 @@ def list_caregiver_invitations(
             )
         ).all()
     )
+
+def revoke_caregiver_consent(
+    db: Session,
+    patient_id: UUID,
+    caregiver_id: UUID,
+) -> PatientCaregiver:
+    """Revoke accepted consent or cancel a pending invitation."""
+
+    try:
+        patient = db.scalar(
+            select(User).where(
+                User.id == patient_id,
+                User.role == UserRole.PATIENT,
+                User.is_active.is_(True),
+            )
+        )
+
+        if patient is None:
+            raise InvalidPatientError()
+
+        relationship = db.scalar(
+            select(PatientCaregiver)
+            .where(
+                PatientCaregiver.patient_id == patient_id,
+                PatientCaregiver.caregiver_id == caregiver_id,
+            )
+            .with_for_update()
+        )
+
+        if relationship is None:
+            raise CaregiverInvitationNotFoundError()
+
+        if relationship.status not in (
+            CaregiverRelationshipStatus.PENDING,
+            CaregiverRelationshipStatus.ACCEPTED,
+        ):
+            raise InvalidInvitationStateError()
+
+        previous_status = relationship.status.value
+
+        relationship.status = (
+            CaregiverRelationshipStatus.REVOKED
+        )
+
+        relationship.is_active = False
+
+        action = (
+            "caregiver.invitation_cancelled"
+            if previous_status == "pending"
+            else "caregiver.consent_revoked"
+        )
+
+        record_audit_event(
+            db=db,
+            actor_user_id=patient_id,
+            action=action,
+            entity_type="patient_caregiver",
+            entity_id=relationship.id,
+            details={
+                "caregiver_id": str(caregiver_id),
+                "previous_status": previous_status,
+                "status": "revoked",
+            },
+        )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(relationship)
+
+    return relationship
