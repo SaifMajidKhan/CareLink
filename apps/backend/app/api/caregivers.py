@@ -6,6 +6,15 @@ from sqlalchemy.orm import Session
 from app.api.medications import require_patient
 from app.database import get_db
 from app.models import User
+from app.api.caregiver_dashboard import require_caregiver
+
+from app.services.caregiver_consent_service import (
+    CaregiverInvitationNotFoundError,
+    InvalidInvitationStateError,
+    InvalidPatientError,
+    list_caregiver_invitations,
+    respond_to_invitation,
+)
 from app.schemas.caregiver import (
     CaregiverLinkCreate,
     CaregiverLinkRead,
@@ -101,3 +110,105 @@ def remove_caregiver(
             status_code=404,
             detail="Active caregiver relationship not found",
         )
+
+@router.get(
+    "/invitations",
+    response_model=list[CaregiverLinkRead],
+)
+def get_my_invitations(
+    db: Session = Depends(get_db),
+    caregiver: User = Depends(require_caregiver),
+):
+    """Return pending invitations for this caregiver."""
+
+    try:
+        return list_caregiver_invitations(
+            db=db,
+            caregiver_id=caregiver.id,
+        )
+
+    except CaregiverNotFoundError:
+        raise HTTPException(
+            status_code=403,
+            detail="Active caregiver account required",
+        )
+
+def handle_invitation_response(
+    db: Session,
+    caregiver_id: UUID,
+    invitation_id: UUID,
+    accept: bool,
+) -> CaregiverLinkRead:
+    """Handle a caregiver's consent decision."""
+
+    try:
+        return CaregiverLinkRead.model_validate(
+            respond_to_invitation(
+                db=db,
+                caregiver_id=caregiver_id,
+                invitation_id=invitation_id,
+                accept=accept,
+            )
+        )
+
+    except CaregiverInvitationNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="Invitation not found",
+        )
+
+    except InvalidInvitationStateError:
+        raise HTTPException(
+            status_code=409,
+            detail="Invitation is no longer pending",
+        )
+
+    except InvalidPatientError:
+        raise HTTPException(
+            status_code=409,
+            detail="Patient account is unavailable",
+        )
+
+    except CaregiverNotFoundError:
+        raise HTTPException(
+            status_code=403,
+            detail="Active caregiver account required",
+        )
+
+
+@router.patch(
+    "/invitations/{invitation_id}/accept",
+    response_model=CaregiverLinkRead,
+)
+def accept_invitation(
+    invitation_id: UUID,
+    db: Session = Depends(get_db),
+    caregiver: User = Depends(require_caregiver),
+):
+    """Accept a pending caregiver invitation."""
+
+    return handle_invitation_response(
+        db=db,
+        caregiver_id=caregiver.id,
+        invitation_id=invitation_id,
+        accept=True,
+    )
+
+
+@router.patch(
+    "/invitations/{invitation_id}/decline",
+    response_model=CaregiverLinkRead,
+)
+def decline_invitation(
+    invitation_id: UUID,
+    db: Session = Depends(get_db),
+    caregiver: User = Depends(require_caregiver),
+):
+    """Decline a pending caregiver invitation."""
+
+    return handle_invitation_response(
+        db=db,
+        caregiver_id=caregiver.id,
+        invitation_id=invitation_id,
+        accept=False,
+    )

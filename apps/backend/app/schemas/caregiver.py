@@ -1,5 +1,6 @@
 from datetime import datetime
 from uuid import UUID
+from app.models import CaregiverRelationshipStatus
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -17,8 +18,6 @@ class CaregiverLinkCreate(BaseModel):
 
 
 class CaregiverLinkRead(BaseModel):
-    """Safe information returned for a caregiver relationship."""
-
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
@@ -27,3 +26,6 @@ class CaregiverLinkRead(BaseModel):
     relationship_type: str | None
     is_active: bool
     created_at: datetime
+
+    status: CaregiverRelationshipStatus | None = None
+    responded_at: datetime | None = None
