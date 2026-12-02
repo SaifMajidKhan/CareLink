@@ -1,13 +1,22 @@
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.medications import require_patient
+from app.api.caregiver_dashboard import require_caregiver
 from app.database import get_db
 from app.models import User
-from app.api.caregiver_dashboard import require_caregiver
 
+from app.schemas.caregiver import (
+    CaregiverLinkCreate,
+    CaregiverLinkRead,
+)
+from app.services.caregiver_service import (
+    CaregiverAlreadyLinkedError,
+    CaregiverNotFoundError,
+)
 from app.services.caregiver_consent_service import (
     CaregiverInvitationAlreadyExistsError,
     CaregiverInvitationNotFoundError,
@@ -18,14 +27,6 @@ from app.services.caregiver_consent_service import (
     list_caregiver_invitations,
     respond_to_invitation,
     revoke_caregiver_consent,
-)
-from app.schemas.caregiver import (
-    CaregiverLinkCreate,
-    CaregiverLinkRead,
-)
-from app.services.caregiver_service import (
-    CaregiverAlreadyLinkedError,
-    CaregiverNotFoundError,
 )
 
 
@@ -78,30 +79,6 @@ def add_caregiver(
             status_code=403,
             detail="Active patient account required",
         )
-    """
-    Allow an authenticated patient to link an
-    existing caregiver account.
-    """
-
-    try:
-        return link_caregiver(
-            db=db,
-            patient_id=patient.id,
-            caregiver_email=str(data.caregiver_email),
-            relationship_type=data.relationship_type,
-        )
-
-    except CaregiverNotFoundError:
-        raise HTTPException(
-            status_code=404,
-            detail="Active caregiver account not found",
-        )
-
-    except CaregiverAlreadyLinkedError:
-        raise HTTPException(
-            status_code=409,
-            detail="Caregiver is already linked",
-        )
 
 
 @router.get(
@@ -125,12 +102,6 @@ def get_my_caregivers(
             status_code=403,
             detail="Active patient account required",
         )
-    """Return the patient's active caregiver relationships."""
-
-    return list_patient_caregivers(
-        db=db,
-        patient_id=patient.id,
-    )
 
 
 @router.delete(
@@ -168,20 +139,7 @@ def remove_caregiver(
             status_code=403,
             detail="Active patient account required",
         )
-    """Revoke a caregiver's access to this patient."""
 
-    try:
-        return revoke_caregiver(
-            db=db,
-            patient_id=patient.id,
-            caregiver_id=caregiver_id,
-        )
-
-    except CaregiverLinkNotFoundError:
-        raise HTTPException(
-            status_code=404,
-            detail="Active caregiver relationship not found",
-        )
 
 @router.get(
     "/invitations",
@@ -204,6 +162,7 @@ def get_my_invitations(
             status_code=403,
             detail="Active caregiver account required",
         )
+
 
 def handle_invitation_response(
     db: Session,
