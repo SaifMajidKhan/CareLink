@@ -1,10 +1,7 @@
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 
-from app.services.caregiver_consent_service import (
-    invite_caregiver,
-)
 
 from tests.test_registration import client
 
@@ -19,7 +16,7 @@ from tests.test_caregiver_api import (
 
 @pytest.fixture
 def consent_setup(client):
-    test_client, TestSession = client
+    test_client, _ = client
 
     patient = register_and_login(
         test_client,
@@ -35,21 +32,28 @@ def consent_setup(client):
         caregiver_email,
     )
 
-    with TestSession() as db:
-        invitation = invite_caregiver(
-            db=db,
-            patient_id=UUID(str(patient["id"])),
-            caregiver_email=caregiver_email,
-            relationship_type="family",
-        )
+    response = test_client.post(
+        "/caregivers",
+        json={
+            "caregiver_email": caregiver_email,
+            "relationship_type": "family",
+        },
+        headers=patient["headers"],
+    )
 
-        invitation_id = str(invitation.id)
+    assert response.status_code == 201
+
+    invitation = response.json()
+
+    assert invitation["status"] == "pending"
+    assert invitation["is_active"] is False
+    assert invitation["responded_at"] is None
 
     return (
         test_client,
         patient,
         caregiver,
-        invitation_id,
+        invitation["id"],
     )
 
 
@@ -296,3 +300,158 @@ def test_dashboard_requires_invitation_acceptance(
     )
 
     assert after.status_code == 200
+
+def test_patient_can_list_pending_relationship(
+    consent_setup,
+):
+    test_client, patient, caregiver, invitation_id = (
+        consent_setup
+    )
+
+    response = test_client.get(
+        "/caregivers",
+        headers=patient["headers"],
+    )
+
+    assert response.status_code == 200
+
+    relationships = response.json()
+
+    assert len(relationships) == 1
+    assert relationships[0]["id"] == invitation_id
+    assert relationships[0]["status"] == "pending"
+    assert relationships[0]["is_active"] is False
+
+
+def test_patient_can_cancel_pending_invitation_api(
+    consent_setup,
+):
+    test_client, patient, caregiver, invitation_id = (
+        consent_setup
+    )
+
+    response = test_client.delete(
+        f"/caregivers/{caregiver['id']}",
+        headers=patient["headers"],
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "revoked"
+    assert response.json()["is_active"] is False
+
+    accepted = test_client.patch(
+        f"/caregivers/invitations/{invitation_id}/accept",
+        headers=caregiver["headers"],
+    )
+
+    assert accepted.status_code == 409
+
+
+def test_patient_revocation_removes_dashboard_access(
+    consent_setup,
+):
+    test_client, patient, caregiver, invitation_id = (
+        consent_setup
+    )
+
+    accepted = test_client.patch(
+        f"/caregivers/invitations/{invitation_id}/accept",
+        headers=caregiver["headers"],
+    )
+
+    assert accepted.status_code == 200
+
+    endpoint = (
+        f"/caregiver-dashboard/patients/"
+        f"{patient['id']}/risk"
+    )
+
+    before = test_client.get(
+        endpoint,
+        headers=caregiver["headers"],
+    )
+
+    assert before.status_code == 200
+
+    revoked = test_client.delete(
+        f"/caregivers/{caregiver['id']}",
+        headers=patient["headers"],
+    )
+
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == "revoked"
+
+    after = test_client.get(
+        endpoint,
+        headers=caregiver["headers"],
+    )
+
+    assert after.status_code == 404
+
+
+def test_duplicate_pending_invitation_api(
+    consent_setup,
+):
+    test_client, patient, caregiver, invitation_id = (
+        consent_setup
+    )
+
+    response = test_client.post(
+        "/caregivers",
+        json={
+            "caregiver_email":
+                "consentapicaregiver@example.com",
+        },
+        headers=patient["headers"],
+    )
+
+    assert response.status_code == 409
+
+
+def test_reinvitation_requires_new_acceptance_api(
+    consent_setup,
+):
+    test_client, patient, caregiver, old_id = (
+        consent_setup
+    )
+
+    declined = test_client.patch(
+        f"/caregivers/invitations/{old_id}/decline",
+        headers=caregiver["headers"],
+    )
+
+    assert declined.status_code == 200
+
+    renewed = test_client.post(
+        "/caregivers",
+        json={
+            "caregiver_email":
+                "consentapicaregiver@example.com",
+        },
+        headers=patient["headers"],
+    )
+
+    assert renewed.status_code == 201
+
+    data = renewed.json()
+    new_id = data["id"]
+
+    assert new_id != old_id
+    assert data["status"] == "pending"
+    assert data["is_active"] is False
+
+    stale = test_client.patch(
+        f"/caregivers/invitations/{old_id}/accept",
+        headers=caregiver["headers"],
+    )
+
+    assert stale.status_code == 404
+
+    accepted = test_client.patch(
+        f"/caregivers/invitations/{new_id}/accept",
+        headers=caregiver["headers"],
+    )
+
+    assert accepted.status_code == 200
+    assert accepted.json()["status"] == "accepted"
+    assert accepted.json()["is_active"] is True

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from tests.test_registration import client
 from tests.test_medications import register_and_login
 from tests.test_caregiver_api import register_caregiver
-
+from tests.consent_helpers import accept_caregiver_invitation
 
 EVALUATE_URL = "/analytics/risk/evaluate-alerts"
 INBOX_URL = "/caregiver-alerts"
@@ -29,6 +29,12 @@ def setup_carelink_scenario(test_client, prefix):
     )
 
     assert linked.status_code == 201
+
+    accept_caregiver_invitation(
+        test_client,
+        caregiver,
+        linked,
+    )
 
     # Use a recent schedule so this test remains valid
     # as the calendar date changes.

@@ -210,6 +210,7 @@ def respond_to_invitation(
         if (
             invitation.status
             != CaregiverRelationshipStatus.PENDING
+            or invitation.is_active
         ):
             raise InvalidInvitationStateError()
 
@@ -372,3 +373,33 @@ def revoke_caregiver_consent(
     db.refresh(relationship)
 
     return relationship
+
+def list_patient_relationships(
+    db: Session,
+    patient_id: UUID,
+) -> list[PatientCaregiver]:
+    """List all caregiver relationships belonging to a patient."""
+
+    patient = db.scalar(
+        select(User).where(
+            User.id == patient_id,
+            User.role == UserRole.PATIENT,
+            User.is_active.is_(True),
+        )
+    )
+
+    if patient is None:
+        raise InvalidPatientError()
+
+    return list(
+        db.scalars(
+            select(PatientCaregiver)
+            .where(
+                PatientCaregiver.patient_id == patient_id,
+            )
+            .order_by(
+                PatientCaregiver.created_at.desc(),
+                PatientCaregiver.id,
+            )
+        ).all()
+    )

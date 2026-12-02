@@ -1,7 +1,7 @@
 from tests.test_registration import client
 from tests.test_medications import register_and_login
 from tests.test_caregiver_api import register_caregiver
-
+from tests.consent_helpers import accept_caregiver_invitation
 
 def setup_linked_accounts(test_client, prefix):
     patient_email = f"{prefix}patient@example.com"
@@ -36,6 +36,12 @@ def setup_linked_accounts(test_client, prefix):
     )
 
     assert linked.status_code == 201
+
+    accept_caregiver_invitation(
+        test_client,
+        caregiver,
+        linked,
+    )
 
     return patient, caregiver, patient_id
 

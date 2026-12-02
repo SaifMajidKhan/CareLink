@@ -1,6 +1,6 @@
 from tests.test_registration import client
 from tests.test_medications import register_and_login
-
+from tests.consent_helpers import accept_caregiver_invitation
 
 def register_caregiver(test_client, email):
     response = test_client.post(
@@ -58,7 +58,14 @@ def test_patient_can_link_and_list_caregiver(client):
 
     assert response.status_code == 201
     assert response.json()["caregiver_id"] == caregiver["id"]
-    assert response.json()["is_active"] is True
+    assert response.json()["is_active"] is False
+    assert response.json()["status"] == "pending"
+
+    accept_caregiver_invitation(
+        test_client,
+        caregiver,
+        response,
+    )
 
     listed = test_client.get(
         "/caregivers",
@@ -67,6 +74,11 @@ def test_patient_can_link_and_list_caregiver(client):
 
     assert listed.status_code == 200
     assert len(listed.json()) == 1
+    assert listed.json()[0]["id"] == response.json()["id"]
+    assert listed.json()[0]["caregiver_id"] == caregiver["id"]
+    assert listed.json()[0]["is_active"] is True
+    assert listed.json()[0]["status"] == "accepted"
+    assert listed.json()[0]["relationship_type"] == "family"
 
 
 def test_duplicate_caregiver_link_returns_409(client):
@@ -125,6 +137,12 @@ def test_patient_can_revoke_caregiver(client):
 
     assert linked.status_code == 201
 
+    accept_caregiver_invitation(
+        test_client,
+        caregiver,
+        linked,
+    )
+
     revoked = test_client.delete(
         f"/caregivers/{caregiver['id']}",
         headers=patient["headers"],
@@ -132,13 +150,19 @@ def test_patient_can_revoke_caregiver(client):
 
     assert revoked.status_code == 200
     assert revoked.json()["is_active"] is False
+    assert revoked.json()["status"] == "revoked"
 
     listed = test_client.get(
         "/caregivers",
         headers=patient["headers"],
     )
 
-    assert listed.json() == []
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    assert listed.json()[0]["id"] == linked.json()["id"]
+    assert listed.json()[0]["caregiver_id"] == caregiver["id"]
+    assert listed.json()[0]["is_active"] is False
+    assert listed.json()[0]["status"] == "revoked"
 
 
 def test_caregiver_cannot_manage_patient_links(client):

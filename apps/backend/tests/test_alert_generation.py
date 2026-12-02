@@ -10,7 +10,7 @@ from app.services.alert_generation_service import (
 from tests.test_registration import client
 from tests.test_caregiver_alert_api import setup_alert
 from tests.test_caregiver_api import register_caregiver
-
+from tests.consent_helpers import accept_caregiver_invitation
 
 def risk_assessment(level="high", score=80):
     return {
@@ -122,6 +122,12 @@ def test_multiple_caregivers_receive_separate_alerts(client):
     )
 
     assert linked.status_code == 201
+
+    accept_caregiver_invitation(
+        test_client,
+        second_caregiver,
+        linked,
+    )
 
     with TestSession() as db:
         with patch(

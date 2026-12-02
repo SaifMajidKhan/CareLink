@@ -2,6 +2,7 @@ from tests.test_registration import client
 from tests.test_caregiver_api import register_caregiver
 from tests.test_medications import register_and_login
 from uuid import UUID
+from tests.consent_helpers import accept_caregiver_invitation
 
 from app.services.alert_service import create_caregiver_alert
 
@@ -37,6 +38,12 @@ def setup_alert(test_client, TestSession, prefix):
     )
 
     assert linked.status_code == 201
+
+    accept_caregiver_invitation(
+        test_client,
+        caregiver,
+        linked,
+    )
 
     with TestSession() as db:
         alert = create_caregiver_alert(

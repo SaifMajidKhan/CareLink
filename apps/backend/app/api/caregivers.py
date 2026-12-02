@@ -9,11 +9,15 @@ from app.models import User
 from app.api.caregiver_dashboard import require_caregiver
 
 from app.services.caregiver_consent_service import (
+    CaregiverInvitationAlreadyExistsError,
     CaregiverInvitationNotFoundError,
     InvalidInvitationStateError,
     InvalidPatientError,
+    invite_caregiver,
+    list_patient_relationships,
     list_caregiver_invitations,
     respond_to_invitation,
+    revoke_caregiver_consent,
 )
 from app.schemas.caregiver import (
     CaregiverLinkCreate,
@@ -21,11 +25,7 @@ from app.schemas.caregiver import (
 )
 from app.services.caregiver_service import (
     CaregiverAlreadyLinkedError,
-    CaregiverLinkNotFoundError,
     CaregiverNotFoundError,
-    link_caregiver,
-    list_patient_caregivers,
-    revoke_caregiver,
 )
 
 
@@ -45,6 +45,39 @@ def add_caregiver(
     db: Session = Depends(get_db),
     patient: User = Depends(require_patient),
 ):
+    """Send an invitation to an existing caregiver."""
+
+    try:
+        return invite_caregiver(
+            db=db,
+            patient_id=patient.id,
+            caregiver_email=str(data.caregiver_email),
+            relationship_type=data.relationship_type,
+        )
+
+    except CaregiverNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="Active caregiver account not found",
+        )
+
+    except CaregiverAlreadyLinkedError:
+        raise HTTPException(
+            status_code=409,
+            detail="Caregiver is already linked",
+        )
+
+    except CaregiverInvitationAlreadyExistsError:
+        raise HTTPException(
+            status_code=409,
+            detail="Caregiver invitation already exists",
+        )
+
+    except InvalidPatientError:
+        raise HTTPException(
+            status_code=403,
+            detail="Active patient account required",
+        )
     """
     Allow an authenticated patient to link an
     existing caregiver account.
@@ -79,6 +112,19 @@ def get_my_caregivers(
     db: Session = Depends(get_db),
     patient: User = Depends(require_patient),
 ):
+    """Return caregiver relationships and consent statuses."""
+
+    try:
+        return list_patient_relationships(
+            db=db,
+            patient_id=patient.id,
+        )
+
+    except InvalidPatientError:
+        raise HTTPException(
+            status_code=403,
+            detail="Active patient account required",
+        )
     """Return the patient's active caregiver relationships."""
 
     return list_patient_caregivers(
@@ -96,6 +142,32 @@ def remove_caregiver(
     db: Session = Depends(get_db),
     patient: User = Depends(require_patient),
 ):
+    """Revoke accepted consent or cancel an invitation."""
+
+    try:
+        return revoke_caregiver_consent(
+            db=db,
+            patient_id=patient.id,
+            caregiver_id=caregiver_id,
+        )
+
+    except CaregiverInvitationNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="Caregiver relationship not found",
+        )
+
+    except InvalidInvitationStateError:
+        raise HTTPException(
+            status_code=409,
+            detail="Relationship cannot be revoked",
+        )
+
+    except InvalidPatientError:
+        raise HTTPException(
+            status_code=403,
+            detail="Active patient account required",
+        )
     """Revoke a caregiver's access to this patient."""
 
     try:

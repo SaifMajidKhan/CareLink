@@ -3,7 +3,7 @@ from unittest.mock import patch
 from tests.test_registration import client
 from tests.test_medications import register_and_login
 from tests.test_caregiver_api import register_caregiver
-
+from tests.consent_helpers import accept_caregiver_invitation
 
 ENDPOINT = "/analytics/risk/evaluate-alerts"
 
@@ -28,6 +28,12 @@ def setup_patient_and_caregiver(test_client, prefix):
     )
 
     assert response.status_code == 201
+
+    accept_caregiver_invitation(
+        test_client,
+        caregiver,
+        response,
+    )
 
     return patient, caregiver
 
