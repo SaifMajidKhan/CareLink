@@ -8,7 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import CaregiverAlert, PatientCaregiver
+from app.models import (
+    CaregiverAlert,
+    CaregiverRelationshipStatus,
+    PatientCaregiver,
+    User,
+    UserRole,
+)
 from app.services.caregiver_service import caregiver_has_access
 from app.services.audit_service import record_audit_event
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -186,13 +192,14 @@ def create_caregiver_alert_with_status(
     return alert, True
 
 
+
 def list_caregiver_alerts(
     db: Session,
     caregiver_id: UUID,
 ) -> list[CaregiverAlert]:
     """
-    Return alerts belonging to this caregiver,
-    excluding patients whose access was revoked.
+    Return alerts belonging to an active caregiver
+    with explicitly accepted patient consent.
     """
 
     return list(
@@ -209,13 +216,22 @@ def list_caregiver_alerts(
                     == PatientCaregiver.caregiver_id
                 ),
             )
+            .join(
+                User,
+                PatientCaregiver.caregiver_id == User.id,
+            )
             .where(
                 CaregiverAlert.caregiver_id == caregiver_id,
                 PatientCaregiver.is_active.is_(True),
+                PatientCaregiver.status
+                == CaregiverRelationshipStatus.ACCEPTED,
+                User.role == UserRole.CAREGIVER,
+                User.is_active.is_(True),
             )
             .order_by(CaregiverAlert.created_at.desc())
         ).all()
     )
+
 
 
 def acknowledge_caregiver_alert(

@@ -4,7 +4,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import PatientCaregiver, User, UserRole
+from app.models import (
+    CaregiverRelationshipStatus,
+    PatientCaregiver,
+    User,
+    UserRole,
+)
 
 
 class CaregiverNotFoundError(Exception):
@@ -20,7 +25,12 @@ def caregiver_has_access(
     caregiver_id: UUID,
     patient_id: UUID,
 ) -> bool:
-    """Check whether an active caregiver can access a patient."""
+    """
+    Check whether an active caregiver has explicit,
+    accepted consent to access a patient.
+
+    Legacy or inconsistent relationships are denied.
+    """
 
     relationship = db.scalar(
         select(PatientCaregiver)
@@ -32,6 +42,8 @@ def caregiver_has_access(
             PatientCaregiver.patient_id == patient_id,
             PatientCaregiver.caregiver_id == caregiver_id,
             PatientCaregiver.is_active.is_(True),
+            PatientCaregiver.status
+            == CaregiverRelationshipStatus.ACCEPTED,
             User.role == UserRole.CAREGIVER,
             User.is_active.is_(True),
         )

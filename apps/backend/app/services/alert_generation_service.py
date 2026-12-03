@@ -4,7 +4,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analytics.alert_engine import evaluate_caregiver_alert
-from app.models import PatientCaregiver, User, UserRole
+from app.models import (
+    CaregiverRelationshipStatus,
+    PatientCaregiver,
+    User,
+    UserRole,
+)
 from app.services.alert_service import (
     create_caregiver_alert_with_status,
 )
@@ -53,6 +58,8 @@ def generate_patient_caregiver_alerts(
             .where(
                 PatientCaregiver.patient_id == patient_id,
                 PatientCaregiver.is_active.is_(True),
+                PatientCaregiver.status
+                == CaregiverRelationshipStatus.ACCEPTED,
                 User.role == UserRole.CAREGIVER,
                 User.is_active.is_(True),
             )
