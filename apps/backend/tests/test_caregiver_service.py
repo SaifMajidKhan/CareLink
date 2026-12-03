@@ -1,18 +1,22 @@
+
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
 
-from app.models import User
+from app.models import User, CaregiverRelationshipStatus
 from app.services.caregiver_service import (
     CaregiverAlreadyLinkedError,
-    CaregiverLinkNotFoundError,
     CaregiverNotFoundError,
     caregiver_has_access,
-    link_caregiver,
-    list_patient_caregivers,
-    revoke_caregiver,
 )
+from app.services.caregiver_consent_service import (
+    CaregiverInvitationNotFoundError,
+    invite_caregiver,
+    respond_to_invitation,
+    list_patient_relationships,
+    revoke_caregiver_consent,
+)
+from tests.consent_helpers import create_accepted_relationship
 from tests.test_registration import client
 
 
@@ -48,14 +52,22 @@ def test_patient_can_link_caregiver(client):
     )
 
     with TestSession() as db:
-        relationship = link_caregiver(
-            db, patient_id, "LINKCAREGIVER@example.com",
+        relationship = create_accepted_relationship(
+            db,
+            patient_id,
+            "LINKCAREGIVER@example.com",
             "family",
         )
 
         assert relationship.caregiver_id == caregiver_id
         assert relationship.is_active is True
         assert relationship.relationship_type == "family"
+        assert relationship.status == (
+            CaregiverRelationshipStatus.ACCEPTED
+        )
+        assert caregiver_has_access(
+            db, caregiver_id, patient_id
+        )
 
 
 def test_duplicate_link_rejected(client):
@@ -69,12 +81,12 @@ def test_duplicate_link_rejected(client):
     )
 
     with TestSession() as db:
-        link_caregiver(
+        create_accepted_relationship(
             db, patient_id, "duplicatecare@example.com"
         )
 
         with pytest.raises(CaregiverAlreadyLinkedError):
-            link_caregiver(
+            invite_caregiver(
                 db, patient_id, "duplicatecare@example.com"
             )
 
@@ -91,7 +103,7 @@ def test_non_caregiver_cannot_be_linked(client):
 
     with TestSession() as db:
         with pytest.raises(CaregiverNotFoundError):
-            link_caregiver(
+            invite_caregiver(
                 db, patient_id, "patienttwo@example.com"
             )
 
@@ -105,32 +117,37 @@ def test_unknown_caregiver_rejected(client):
 
     with TestSession() as db:
         with pytest.raises(CaregiverNotFoundError):
-            link_caregiver(
+            invite_caregiver(
                 db, patient_id, "missing@example.com"
             )
 
 
-def test_patient_can_list_active_caregivers(client):
+def test_patient_can_list_caregiver_relationships(client):
     test_client, TestSession = client
 
     patient_id = create_user(
         test_client, "listpatient@example.com"
     )
-    create_user(
+    caregiver_id = create_user(
         test_client, "listcare@example.com", True
     )
 
     with TestSession() as db:
-        link_caregiver(
+        relationship = create_accepted_relationship(
             db, patient_id, "listcare@example.com"
         )
 
-        relationships = list_patient_caregivers(
+        relationships = list_patient_relationships(
             db, patient_id
         )
 
         assert len(relationships) == 1
+        assert relationships[0].id == relationship.id
+        assert relationships[0].caregiver_id == caregiver_id
         assert relationships[0].is_active is True
+        assert relationships[0].status == (
+            CaregiverRelationshipStatus.ACCEPTED
+        )
 
 
 def test_revocation_removes_access(client):
@@ -144,28 +161,42 @@ def test_revocation_removes_access(client):
     )
 
     with TestSession() as db:
-        link_caregiver(
+        relationship = create_accepted_relationship(
             db, patient_id, "revokecare@example.com"
         )
+
+        relationship_id = relationship.id
 
         assert caregiver_has_access(
             db, caregiver_id, patient_id
         )
 
-        revoke_caregiver(
+        revoked = revoke_caregiver_consent(
             db, patient_id, caregiver_id
+        )
+
+        assert revoked.is_active is False
+        assert revoked.status == (
+            CaregiverRelationshipStatus.REVOKED
         )
 
         assert not caregiver_has_access(
             db, caregiver_id, patient_id
         )
 
-        assert list_patient_caregivers(
+        relationships = list_patient_relationships(
             db, patient_id
-        ) == []
+        )
+
+        assert len(relationships) == 1
+        assert relationships[0].id == relationship_id
+        assert relationships[0].is_active is False
+        assert relationships[0].status == (
+            CaregiverRelationshipStatus.REVOKED
+        )
 
 
-def test_revoked_link_can_be_reactivated(client):
+def test_revoked_link_requires_fresh_consent(client):
     test_client, TestSession = client
 
     patient_id = create_user(
@@ -176,22 +207,52 @@ def test_revoked_link_can_be_reactivated(client):
     )
 
     with TestSession() as db:
-        original = link_caregiver(
+        original = create_accepted_relationship(
             db, patient_id, "reactivatecare@example.com"
         )
 
         original_id = original.id
 
-        revoke_caregiver(
+        revoke_caregiver_consent(
             db, patient_id, caregiver_id
         )
 
-        restored = link_caregiver(
+        restored = invite_caregiver(
             db, patient_id, "reactivatecare@example.com"
         )
 
-        assert restored.id == original_id
-        assert restored.is_active is True
+        restored_id = restored.id
+
+        assert restored_id != original_id
+        assert restored.is_active is False
+        assert restored.responded_at is None
+        assert restored.status == (
+            CaregiverRelationshipStatus.PENDING
+        )
+
+        assert not caregiver_has_access(
+            db, caregiver_id, patient_id
+        )
+
+        # An old invitation must not grant access.
+        with pytest.raises(CaregiverInvitationNotFoundError):
+            respond_to_invitation(
+                db, caregiver_id, original_id, True
+            )
+
+        assert not caregiver_has_access(
+            db, caregiver_id, patient_id
+        )
+
+        accepted = respond_to_invitation(
+            db, caregiver_id, restored_id, True
+        )
+
+        assert accepted.is_active is True
+        assert accepted.status == (
+            CaregiverRelationshipStatus.ACCEPTED
+        )
+
         assert caregiver_has_access(
             db, caregiver_id, patient_id
         )
@@ -224,8 +285,8 @@ def test_revoking_missing_link_fails(client):
     )
 
     with TestSession() as db:
-        with pytest.raises(CaregiverLinkNotFoundError):
-            revoke_caregiver(
+        with pytest.raises(CaregiverInvitationNotFoundError):
+            revoke_caregiver_consent(
                 db, patient_id, caregiver_id
             )
 
@@ -241,8 +302,12 @@ def test_inactive_caregiver_loses_access(client):
     )
 
     with TestSession() as db:
-        link_caregiver(
+        create_accepted_relationship(
             db, patient_id, "inactivecare@example.com"
+        )
+
+        assert caregiver_has_access(
+            db, caregiver_id, patient_id
         )
 
         caregiver = db.get(User, caregiver_id)

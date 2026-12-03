@@ -10,10 +10,10 @@ from app.services.alert_service import (
     create_caregiver_alert,
     list_caregiver_alerts,
 )
-from app.services.caregiver_service import (
-    link_caregiver,
-    revoke_caregiver,
+from app.services.caregiver_consent_service import (
+    revoke_caregiver_consent,
 )
+from tests.consent_helpers import create_accepted_relationship
 from tests.test_registration import client
 
 
@@ -68,7 +68,7 @@ def setup_accounts(test_client, db, prefix):
         caregiver=True,
     )
 
-    link_caregiver(
+    create_accepted_relationship(
         db,
         patient_id,
         caregiver_email,
@@ -229,7 +229,7 @@ def test_revoked_caregiver_cannot_view_alerts(client):
             db, patient_id, caregiver_id
         )
 
-        revoke_caregiver(
+        revoke_caregiver_consent(
             db,
             patient_id,
             caregiver_id,
@@ -252,7 +252,7 @@ def test_revoked_caregiver_cannot_acknowledge_alert(client):
             db, patient_id, caregiver_id
         )
 
-        revoke_caregiver(
+        revoke_caregiver_consent(
             db,
             patient_id,
             caregiver_id,

@@ -1,6 +1,7 @@
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import delete, select, text
@@ -11,6 +12,7 @@ from app.models import (
     UserRole,
     PatientCaregiver,
     CaregiverAlert,
+    CaregiverRelationshipStatus,
 )
 from unittest.mock import patch
 
@@ -57,7 +59,9 @@ def pg_accounts(pg_engine):
         relationship = PatientCaregiver(
             patient_id=patient_id,
             caregiver_id=caregiver_id,
+            status=CaregiverRelationshipStatus.ACCEPTED,
             is_active=True,
+            responded_at=datetime.now(timezone.utc),
         )
 
         db.add(relationship)
