@@ -5,6 +5,7 @@ from enum import Enum
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -106,9 +107,10 @@ class PatientCaregiver(Base):
         String(50), nullable=True
     )
     is_active: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False
+        Boolean, default=False, nullable=False
     )
-    status: Mapped[CaregiverRelationshipStatus | None] = mapped_column(
+    
+    status: Mapped[CaregiverRelationshipStatus] = mapped_column(
         SQLAlchemyEnum(
             CaregiverRelationshipStatus,
             values_callable=lambda enum: [
@@ -119,8 +121,9 @@ class PatientCaregiver(Base):
             create_constraint=True,
             name="ck_caregiver_relationship_status",
         ),
-        nullable=True,
+        nullable=False,
     )
+
 
     responded_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
@@ -139,10 +142,48 @@ class PatientCaregiver(Base):
         foreign_keys=[caregiver_id],
     )
 
+    
     __table_args__ = (
         UniqueConstraint(
-            "patient_id", "caregiver_id",
+            "patient_id",
+            "caregiver_id",
             name="uq_patient_caregivers_patient_caregiver",
+        ),
+        CheckConstraint(
+            """
+            (
+                status = 'accepted'
+                AND is_active IS TRUE
+            )
+            OR
+            (
+                status IN (
+                    'pending',
+                    'declined',
+                    'revoked'
+                )
+                AND is_active IS FALSE
+            )
+            """,
+            name="ck_caregiver_consent_active",
+        ),
+        CheckConstraint(
+            """
+            (
+                status = 'pending'
+                AND responded_at IS NULL
+            )
+            OR
+            (
+                status IN ('accepted', 'declined')
+                AND responded_at IS NOT NULL
+            )
+            OR
+            (
+                status = 'revoked'
+            )
+            """,
+            name="ck_caregiver_consent_response",
         ),
     )
 

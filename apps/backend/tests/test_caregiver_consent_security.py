@@ -55,16 +55,11 @@ def security_accounts(client):
 
 
 DENIED_STATES = [
-    (CaregiverRelationshipStatus.ACCEPTED, False),
-    (CaregiverRelationshipStatus.PENDING, True),
     (CaregiverRelationshipStatus.PENDING, False),
-    (CaregiverRelationshipStatus.DECLINED, True),
     (CaregiverRelationshipStatus.DECLINED, False),
-    (CaregiverRelationshipStatus.REVOKED, True),
     (CaregiverRelationshipStatus.REVOKED, False),
-    (None, True),
-    (None, False),
 ]
+
 
 
 def set_relationship_state(
@@ -74,8 +69,6 @@ def set_relationship_state(
     consent_status,
     is_active,
 ):
-    """Deliberately simulate an inconsistent database record."""
-
     relationship = db.scalar(
         select(PatientCaregiver).where(
             PatientCaregiver.patient_id == patient_id,
@@ -87,6 +80,9 @@ def set_relationship_state(
 
     relationship.status = consent_status
     relationship.is_active = is_active
+
+    if consent_status == CaregiverRelationshipStatus.PENDING:
+        relationship.responded_at = None
 
     db.commit()
 
