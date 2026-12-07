@@ -97,7 +97,8 @@ class _ReportFormState extends State<ReportForm> {
         'reason': _reason.text.trim(),
       });
       await widget.afterSave();
-      if (mounted) Navigator.pop(context);
+      // Return the saved outcome so the caller can confirm it to the patient.
+      if (mounted) Navigator.pop(context, _outcome);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {

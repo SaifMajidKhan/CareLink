@@ -108,14 +108,22 @@ class TodayView extends StatelessWidget {
           if (focus != null) ...[
             doseBuilder(focus),
             const SizedBox(height: 10),
+          ] else ...[
+            const _AllRecordedCard(),
+            const SizedBox(height: 10),
           ],
           if (doses.length > 1 || focus == null)
             CareCard(
               padding: EdgeInsets.zero,
               child: ExpansionTile(
                 key: const PageStorageKey('today-dose-list'),
+                // When every dose is recorded, show the list open so the
+                // patient can still see what was reported today.
+                initiallyExpanded: focus == null,
                 title: Text('All doses (${doses.length})'),
-                subtitle: Text('${summary.reported} updates recorded'),
+                subtitle: Text(
+                  '${summary.reported} of ${summary.total} recorded',
+                ),
                 children: [
                   for (final dose in doses) ...[
                     const Divider(),
@@ -127,10 +135,40 @@ class TodayView extends StatelessWidget {
                 ],
               ),
             ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: onAdd,
+            icon: const Icon(Icons.add),
+            label: const Text('Add medicine'),
+          ),
         ],
         const SizedBox(height: 10),
         CareSyncLine(updated: updated, pending: pending, busy: busy),
       ],
+    );
+  }
+}
+
+class _AllRecordedCard extends StatelessWidget {
+  const _AllRecordedCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return CareCard(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Icon(Icons.check_circle, color: scheme.primary, size: 28),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              "Today's doses are all recorded",
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

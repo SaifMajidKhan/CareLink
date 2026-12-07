@@ -175,7 +175,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   Future<void> _record(Map<String, dynamic> dose, [String? initial]) async {
-    await Navigator.push(
+    final saved = await Navigator.push<String>(
       context,
       MaterialPageRoute(
         builder: (_) => ReportForm(
@@ -192,6 +192,14 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         ),
       ),
     );
+    if (mounted && saved != null) {
+      final label = saved == 'taken' ? 'taken' : 'skipped';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Saved: ${dose['name'] ?? 'Dose'} $label')),
+        );
+    }
     if (mounted) await _refresh();
   }
 
