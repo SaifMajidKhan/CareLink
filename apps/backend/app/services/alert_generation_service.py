@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.analytics.alert_engine import evaluate_caregiver_alert
 from app.models import (
@@ -48,20 +48,31 @@ def generate_patient_caregiver_alerts(
     if not decision.should_alert:
         return result
 
+    caregiver_user = aliased(User)
+    patient_user = aliased(User)
+
     caregivers = list(
         db.scalars(
             select(PatientCaregiver.caregiver_id)
             .join(
-                User,
-                PatientCaregiver.caregiver_id == User.id,
+                caregiver_user,
+                PatientCaregiver.caregiver_id
+                == caregiver_user.id,
+            )
+            .join(
+                patient_user,
+                PatientCaregiver.patient_id
+                == patient_user.id,
             )
             .where(
                 PatientCaregiver.patient_id == patient_id,
                 PatientCaregiver.is_active.is_(True),
                 PatientCaregiver.status
                 == CaregiverRelationshipStatus.ACCEPTED,
-                User.role == UserRole.CAREGIVER,
-                User.is_active.is_(True),
+                caregiver_user.role == UserRole.CAREGIVER,
+                caregiver_user.is_active.is_(True),
+                patient_user.role == UserRole.PATIENT,
+                patient_user.is_active.is_(True),
             )
             .order_by(PatientCaregiver.caregiver_id)
         ).all()

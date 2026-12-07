@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.models import (
     CaregiverAlert,
@@ -193,44 +193,53 @@ def create_caregiver_alert_with_status(
 
 
 
+
 def list_caregiver_alerts(
     db: Session,
     caregiver_id: UUID,
 ) -> list[CaregiverAlert]:
-    """
-    Return alerts belonging to an active caregiver
-    with explicitly accepted patient consent.
-    """
+    """List alerts only for currently authorized relationships."""
 
-    return list(
-        db.scalars(
-            select(CaregiverAlert)
-            .join(
-                PatientCaregiver,
-                (
-                    CaregiverAlert.patient_id
-                    == PatientCaregiver.patient_id
-                )
-                & (
-                    CaregiverAlert.caregiver_id
-                    == PatientCaregiver.caregiver_id
-                ),
+    caregiver_user = aliased(User)
+    patient_user = aliased(User)
+
+    alerts = db.scalars(
+        select(CaregiverAlert)
+        .join(
+            PatientCaregiver,
+            (
+                CaregiverAlert.patient_id
+                == PatientCaregiver.patient_id
             )
-            .join(
-                User,
-                PatientCaregiver.caregiver_id == User.id,
-            )
-            .where(
-                CaregiverAlert.caregiver_id == caregiver_id,
-                PatientCaregiver.is_active.is_(True),
-                PatientCaregiver.status
-                == CaregiverRelationshipStatus.ACCEPTED,
-                User.role == UserRole.CAREGIVER,
-                User.is_active.is_(True),
-            )
-            .order_by(CaregiverAlert.created_at.desc())
-        ).all()
-    )
+            & (
+                CaregiverAlert.caregiver_id
+                == PatientCaregiver.caregiver_id
+            ),
+        )
+        .join(
+            caregiver_user,
+            PatientCaregiver.caregiver_id
+            == caregiver_user.id,
+        )
+        .join(
+            patient_user,
+            PatientCaregiver.patient_id
+            == patient_user.id,
+        )
+        .where(
+            CaregiverAlert.caregiver_id == caregiver_id,
+            PatientCaregiver.is_active.is_(True),
+            PatientCaregiver.status
+            == CaregiverRelationshipStatus.ACCEPTED,
+            caregiver_user.role == UserRole.CAREGIVER,
+            caregiver_user.is_active.is_(True),
+            patient_user.role == UserRole.PATIENT,
+            patient_user.is_active.is_(True),
+        )
+        .order_by(CaregiverAlert.created_at.desc())
+    ).all()
+
+    return list(alerts)
 
 
 

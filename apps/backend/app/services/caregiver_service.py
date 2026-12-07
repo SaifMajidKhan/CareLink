@@ -2,7 +2,7 @@
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.models import (
     CaregiverRelationshipStatus,
@@ -26,17 +26,26 @@ def caregiver_has_access(
     patient_id: UUID,
 ) -> bool:
     """
-    Check whether an active caregiver has explicit,
-    accepted consent to access a patient.
+    Require active patient and caregiver accounts,
+    correct account roles, and explicit accepted consent.
 
     Legacy or inconsistent relationships are denied.
     """
 
+    caregiver_user = aliased(User)
+    patient_user = aliased(User)
+
     relationship = db.scalar(
         select(PatientCaregiver)
         .join(
-            User,
-            PatientCaregiver.caregiver_id == User.id,
+            caregiver_user,
+            PatientCaregiver.caregiver_id
+            == caregiver_user.id,
+        )
+        .join(
+            patient_user,
+            PatientCaregiver.patient_id
+            == patient_user.id,
         )
         .where(
             PatientCaregiver.patient_id == patient_id,
@@ -44,8 +53,10 @@ def caregiver_has_access(
             PatientCaregiver.is_active.is_(True),
             PatientCaregiver.status
             == CaregiverRelationshipStatus.ACCEPTED,
-            User.role == UserRole.CAREGIVER,
-            User.is_active.is_(True),
+            caregiver_user.role == UserRole.CAREGIVER,
+            caregiver_user.is_active.is_(True),
+            patient_user.role == UserRole.PATIENT,
+            patient_user.is_active.is_(True),
         )
     )
 
