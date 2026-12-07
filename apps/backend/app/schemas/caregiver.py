@@ -27,5 +27,5 @@ class CaregiverLinkRead(BaseModel):
     is_active: bool
     created_at: datetime
 
-    status: CaregiverRelationshipStatus | None = None
+    status: CaregiverRelationshipStatus
     responded_at: datetime | None = None

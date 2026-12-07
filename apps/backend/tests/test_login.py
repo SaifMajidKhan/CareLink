@@ -129,3 +129,44 @@ def test_disabled_user_cannot_access_profile(registered_user):
     )
 
     assert response.status_code == 401
+
+def test_deleted_user_cannot_use_existing_token(
+    registered_user,
+):
+    test_client, test_session, user_id = registered_user
+
+    login_response = login(test_client)
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    headers = {
+        "Authorization": f"Bearer {token}"
+    }
+
+    before_deletion = test_client.get(
+        "/auth/me",
+        headers=headers,
+    )
+
+    assert before_deletion.status_code == 200
+
+    with test_session() as db:
+        user = db.get(User, UUID(user_id))
+
+        assert user is not None
+
+        db.delete(user)
+        db.commit()
+
+    after_deletion = test_client.get(
+        "/auth/me",
+        headers=headers,
+    )
+
+    assert after_deletion.status_code == 401
+
+    assert after_deletion.headers.get(
+        "WWW-Authenticate"
+    ) == "Bearer"

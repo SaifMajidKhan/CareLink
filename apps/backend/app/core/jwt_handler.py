@@ -1,3 +1,4 @@
+
 import os
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
@@ -8,25 +9,66 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def create_access_token(user_id: UUID) -> str:
-    """Create a signed JWT access token."""
+JWT_ALGORITHM = "HS256"
+MINIMUM_SECRET_BYTES = 32
+
+
+def get_jwt_secret() -> str:
+    """Validate and return the configured JWT signing secret."""
 
     secret_key = os.getenv("JWT_SECRET_KEY")
 
-    if not secret_key:
-        raise RuntimeError("JWT_SECRET_KEY is not configured")
+    if not secret_key or not secret_key.strip():
+        raise RuntimeError(
+            "JWT_SECRET_KEY is not configured"
+        )
 
-    algorithm = os.getenv("JWT_ALGORITHM", "HS256")
+    if len(secret_key.encode("utf-8")) < MINIMUM_SECRET_BYTES:
+        raise RuntimeError(
+            "JWT_SECRET_KEY must contain at least 32 bytes"
+        )
 
-    if algorithm != "HS256":
-        raise RuntimeError("Unsupported JWT algorithm")
-
-    expire_minutes = int(
-        os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30")
+    algorithm = os.getenv(
+        "JWT_ALGORITHM",
+        JWT_ALGORITHM,
     )
 
+    if algorithm != JWT_ALGORITHM:
+        raise RuntimeError(
+            "Unsupported JWT algorithm"
+        )
+
+    return secret_key
+
+
+def get_token_expiration_minutes() -> int:
+    """Validate the configured access token lifetime."""
+
+    try:
+        expire_minutes = int(
+            os.getenv(
+                "ACCESS_TOKEN_EXPIRE_MINUTES",
+                "30",
+            )
+        )
+    except ValueError:
+        raise RuntimeError(
+            "Token expiration must be an integer"
+        ) from None
+
     if expire_minutes <= 0:
-        raise RuntimeError("Token expiration must be positive")
+        raise RuntimeError(
+            "Token expiration must be positive"
+        )
+
+    return expire_minutes
+
+
+def create_access_token(user_id: UUID) -> str:
+    """Create a signed JWT access token."""
+
+    secret_key = get_jwt_secret()
+    expire_minutes = get_token_expiration_minutes()
 
     now = datetime.now(timezone.utc)
 
@@ -40,32 +82,59 @@ def create_access_token(user_id: UUID) -> str:
     return jwt.encode(
         payload,
         secret_key,
-        algorithm=algorithm,
+        algorithm=JWT_ALGORITHM,
     )
 
 
 def decode_access_token(token: str) -> UUID:
     """Verify a JWT and return the authenticated user's ID."""
 
-    secret_key = os.getenv("JWT_SECRET_KEY")
-
-    if not secret_key:
-        raise RuntimeError("JWT_SECRET_KEY is not configured")
+    secret_key = get_jwt_secret()
 
     try:
         payload = jwt.decode(
             token,
             secret_key,
-            algorithms=["HS256"],
+            algorithms=[JWT_ALGORITHM],
             options={
-                "require": ["sub", "iat", "exp"],
+                "require": [
+                    "sub",
+                    "iat",
+                    "exp",
+                    "type",
+                ],
             },
         )
 
-        if payload.get("type") != "access":
-            raise jwt.InvalidTokenError("Invalid token type")
+        if payload["type"] != "access":
+            raise jwt.InvalidTokenError(
+                "Invalid token type"
+            )
+
+        if type(payload["iat"]) is not int:
+            raise jwt.InvalidTokenError(
+                "Invalid issued-at claim"
+            )
+
+        if type(payload["exp"]) is not int:
+            raise jwt.InvalidTokenError(
+                "Invalid expiration claim"
+            )
+
+        if payload["exp"] <= payload["iat"]:
+            raise jwt.InvalidTokenError(
+                "Invalid token lifetime"
+            )
 
         return UUID(payload["sub"])
 
-    except (jwt.InvalidTokenError, ValueError, TypeError, KeyError):
-        raise ValueError("Invalid or expired access token") from None
+    except (
+        jwt.InvalidTokenError,
+        ValueError,
+        TypeError,
+        KeyError,
+        OverflowError,
+    ):
+        raise ValueError(
+            "Invalid or expired access token"
+        ) from None
