@@ -2,7 +2,7 @@
 
 CareLink is our approved BSCS Final Year Project: a medication-reporting and care-coordination app for people managing hypertension or diabetes.
 
-**Progress updated: 9 November 2026.** The Flutter Android app includes medication schedules, dose reports, history, health readings, profiles and offline reporting. The same app now has a caregiver mode for scanning a patient’s QR code or entering their ID and requesting access. The patient decides whether to approve the request. The FastAPI backend is hosted on Render and stores records in Neon PostgreSQL. A separate model was trained on synthetic data, with its Colab notebook and results saved in this repository.
+**Progress updated: 8 December 2026.** The Flutter Android app includes medication schedules, dose reports, history, health readings, profiles and offline reporting. The same app now has a caregiver mode for scanning a patient’s QR code or entering their ID and requesting access. The patient decides whether to approve the request. The FastAPI backend is hosted on Render and stores records in Neon PostgreSQL. A separate model was trained on synthetic data, with its Colab notebook and results saved in this repository.
 
 The project is a working development prototype. Final device acceptance, complete social-login walkthroughs, production release preparation and useful real-world AI prediction remain open.
 
@@ -37,7 +37,10 @@ The project is a working development prototype. Final device acceptance, complet
 
 - Add a medicine schedule with multiple daily times, effective dates and an explicit timezone.
 - Manage schedules and confirm when a schedule should end.
-- Today shows one dose to focus on; **All doses** opens the rest of the day when needed.
+- Today shows one dose to focus on; **All doses** opens the rest of the day when needed and shows how many doses are recorded (for example, **1 of 2 recorded**).
+- When every dose for the day is recorded, Today says so and keeps the day's doses visible instead of hiding them.
+- An **Add medicine** button stays on Today after the first medicine, so patients do not need to search Profile to add another.
+- Saving a dose report shows a short confirmation, such as **“Saved: Amlodipine 5 mg taken”**.
 - Record **Taken** or **Skipped**, including actual or approximate taken time where relevant.
 - Keep the time medicine was reportedly taken separate from the time the report was entered or received.
 - Correct a report with a reason and a server audit record.
@@ -90,6 +93,7 @@ See the [design record](Docs/design/colour-scheme.md), [earlier UI work](Docs/im
 - Google/Facebook credential verification on the server; no automatic linking of accounts based only on a matching email address.
 - Earlier browser-login routes remain available for older clients; the current Android app uses native SDKs.
 - Render deployment configuration and Neon integration, using pooled request connections and a direct connection for initial table creation.
+- `opentelemetry-api` is pinned to `1.45.3`. Version 1.46.0 breaks request handling in FastAPI 0.162, and Render installs fresh packages on every deploy.
 - Repeatable Neon/API smoke test verified fictional account creation, persisted schedules/reports/readings, duplicate prevention, consent and revocation; temporary test records were cleaned up.
 
 | Hosted resource | Address |
@@ -151,9 +155,10 @@ The table includes the latest mobile checks and earlier backend and deployment c
 
 | Check | Result |
 | --- | --- |
-| Flutter static analysis | No issues found (9 November 2026) |
-| Flutter automated tests | **69 passed** (9 November 2026) |
-| Backend automated tests | **49 passed**, using isolated test databases |
+| Flutter static analysis | No issues found (8 December 2026) |
+| Flutter automated tests | **60 passed** (8 December 2026), after removing 13 tests that only covered the retired local-only prototype and adding 3 Today-screen tests |
+| Backend automated tests | **49 passed** with `opentelemetry-api` 1.45.3, using isolated test databases (5 December 2026) |
+| Emulator walkthrough | Add medicine, record a dose, history and correction, care ID, care team, blood-pressure reading, medicines list and reminder permission checked with fictional data (7–8 December 2026) |
 | Root `npm run build` | Passed: Neon configuration loaded and Python backend compiled |
 | Android debug build | Updated APK built and package ID/camera permission checked (9 November 2026); the earlier build was installed and launched on the emulator |
 | Patient UI checks | 320-pixel-wide layouts at 1.8× text, plus a short screen with multiple doses and reachable report/correction actions |
@@ -183,16 +188,19 @@ The root build command checks backend tooling; it does not build the Flutter APK
 | `web-portal/` | Angular/TypeScript portal: separate member's workstream |
 | `render.yaml`, `neon.ts` | Hosting/database configuration without secret values |
 
-The earlier local-only Flutter prototype and its regression tests are retained. Its demo database is not silently uploaded into a connected account.
+The earlier local-only Flutter prototype (`lib/features/`, `lib/app.dart`, `lib/core/navigation/`, `lib/core/notifications/`) and its tests were removed on 8 December 2026, because `main.dart` only starts the connected app. They remain available in Git history. Its demo database is never uploaded into a connected account.
 
 ## Next steps, in order
 
-1. **Finish social-login acceptance:** complete Google login and reopening/session checks; test Facebook with a real account and its app-switch/fallback behaviour.
-2. **Run the complete patient journey on a physical phone:** sign in, create schedules, report/correct doses, view history, edit profile and save readings against the hosted API.
-3. **Verify offline and reminder behaviour on that phone:** save offline, restart, reconnect, confirm upload and caregiver visibility; test denied permissions, background delivery, snooze and reboot recovery.
-4. **Test the mobile caregiver flow on two phones:** scan the QR, repeat with manual ID entry, approve or decline, view permitted updates and check that removal blocks access. Ask older and middle-aged users to try the shorter patient screens.
-5. **Continue ML work:** review the validation threshold and error trade-offs, retain the held-out test for final evaluation, and seek suitable real data before making personal-prediction claims.
-6. **Prepare production features and release:** email ownership checks/password recovery, authenticated provider linking if required, durable abuse controls, versioned schema migrations/backup procedures, encrypted phone databases, release signing and Play Console testing.
+1. **Agree on one backend with the team:** this branch's `backend/` is the one the app and Render use; `saif-backend` contains a separate, actively developed backend in `apps/backend/`. Decide which one the app uses before adding more backend features.
+2. **Finish social-login acceptance:** complete Google login and reopening/session checks; test Facebook with a real account and its app-switch/fallback behaviour.
+3. **Run the complete patient journey on a physical phone:** sign in, create schedules, report/correct doses, view history, edit profile and save readings against the hosted API.
+4. **Verify offline and reminder behaviour on that phone:** save offline, restart, reconnect, confirm upload and caregiver visibility; test denied permissions, background delivery, snooze and reboot recovery.
+5. **Test the mobile caregiver flow on two phones:** scan the QR, repeat with manual ID entry, approve or decline, view permitted updates and check that removal blocks access. Ask older and middle-aged users to try the shorter patient screens.
+6. **Continue ML work:** review the validation threshold and error trade-offs, retain the held-out test for final evaluation, and seek suitable real data before making personal-prediction claims.
+7. **Doctor profile:** decide the doctor role's permissions, then add the hospital/clinic and show it with the doctor's name in care requests.
+8. **Prescription photo (planned):** read a prescription photo with a vision model through the backend, check medicine names against Pakistan's DRAP registered-drug list, and show every medicine as an editable draft. Nothing is saved until the patient confirms each one.
+9. **Prepare production features and release:** email ownership checks/password recovery, authenticated provider linking if required, durable abuse controls, versioned schema migrations/backup procedures, encrypted phone databases, release signing and Play Console testing.
 
 CareLink currently records reports and supports coordination. It does not diagnose, prescribe or recommend treatment changes.
 
@@ -213,5 +221,6 @@ Some implementation documents describe earlier checkpoints. Use this dated READM
 - Active repository: `C:\CareLink-Repo`.
 - Continue this work on the existing **`saleem`** branch, keeping changes in focused commits.
 - App/backend/AI and portal work follow the team's ownership split; portal changes are saved by its owner.
-- Push app and documentation checkpoints to `saleem`. Keep them unmerged into `main` until review.
+- Push app and documentation checkpoints to `saleem`. Keep them unmerged into `main` until review. Merging now would conflict, because `main` removed `backend/` (PR #18) and moved `ML/` into `ai/`.
+- Only Saleem pushes this branch to GitHub; AI assistants prepare changes locally.
 - Keep private environment files, Android local SDK settings, passwords/tokens, real patient information, generated builds, local databases and dependency folders out of Git.

@@ -36,7 +36,9 @@ server addresses. Saved sessions keep their original account/server scope.
 - `assets/auth/`: Google sign-in brand asset and attribution.
 - `test/`: regression tests including guest gates, validation, provider handoff and offline persistence.
 
-Today focuses on medicines and the next useful action. History has a day selector
+Today focuses on medicines and the next useful action. It keeps an **Add medicine**
+button visible, shows how many doses are recorded, keeps recorded doses visible
+once the day is complete, and confirms each saved report. History has a day selector
 and explicit report counts. Profile groups care, routine and account options;
 Patient ID and QR have their own page. Forms share clear labels and save controls.
 See [the UI redesign notes](../../Docs/implementation/patient-ui-redesign.md).
@@ -60,7 +62,17 @@ for server configuration and the history of the earlier browser implementation.
 This update changes Android dependencies, resources and callbacks. Stop and Run
 the app again after fetching packages; hot reload alone is not enough.
 
-## Checks recorded on 4 November 2026
+## Checks recorded on 8 December 2026
+
+- Flutter analysis: no issues found.
+- Flutter tests: 60 passed, including the new Today-screen tests
+  (`test/today_view_test.dart`). The 13 tests for the retired local-only
+  prototype were removed together with that code.
+- Emulator walkthrough with fictional data: add medicine, record a dose, the
+  saved confirmation, history and correction, care ID, care team, a
+  blood-pressure reading, the medicines list and the reminder permission.
+
+## Earlier checks recorded on 4 November 2026
 
 - Flutter analysis: no issues found.
 - Flutter tests: 65 passed, including native SDK exchange, signed-in navigation, larger-text layouts,
