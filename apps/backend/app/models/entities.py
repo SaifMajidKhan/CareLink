@@ -109,7 +109,7 @@ class PatientCaregiver(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
-    
+
     status: Mapped[CaregiverRelationshipStatus] = mapped_column(
         SQLAlchemyEnum(
             CaregiverRelationshipStatus,
@@ -142,7 +142,7 @@ class PatientCaregiver(Base):
         foreign_keys=[caregiver_id],
     )
 
-    
+
     __table_args__ = (
         UniqueConstraint(
             "patient_id",
