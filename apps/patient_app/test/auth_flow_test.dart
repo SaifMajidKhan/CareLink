@@ -233,7 +233,7 @@ void main() {
       'password': 'A-valid-password-123',
       'role': 'patient',
     });
-    expect(signedInto, 'https://carelink-api-orjq.onrender.com');
+    expect(signedInto, 'https://carelink-api-us.onrender.com');
     expect(find.text('Server connection'), findsNothing);
     expect(find.textContaining('fictional'), findsNothing);
   });

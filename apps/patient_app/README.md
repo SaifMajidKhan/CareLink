@@ -9,7 +9,7 @@ history, profile, health readings and consent-based caregiver connections.
 ## Run
 
 Open this folder in Android Studio, start the emulator, fetch packages and Run.
-The current default API is `https://carelink-api-orjq.onrender.com`.
+The current default API is `https://carelink-api-us.onrender.com`.
 
 ```powershell
 Set-Location C:\CareLink-Repo\apps\patient_app

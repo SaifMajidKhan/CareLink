@@ -150,10 +150,23 @@ _WORDS = [
 ]
 
 
+# Urdu wording often used on Pakistani prescriptions.
+_URDU_COUNTS = [
+    (('تین بار', 'تین مرتبہ', 'تین دفعہ'), 'three times a day', ['08:00', '14:00', '20:00']),
+    (('دو بار', 'دو مرتبہ', 'دو دفعہ'), 'twice a day', ['08:00', '20:00']),
+    (('ایک بار', 'ایک مرتبہ', 'ایک دفعہ', 'ایک خوراک'), 'once a day', ['08:00']),
+]
+_URDU_SLOTS = [('صبح', '08:00'), ('دوپہر', '14:00'), ('شام', '20:00'), ('رات', '22:00')]
+_URDU_AS_NEEDED = ('ضرورت', 'تکلیف ہو')
+_URDU_DAILY = ('روزانہ', 'ہر روز', 'روز')
+_QUANTITY = {'½': 'half', '1/2': 'half'}
+
+
 def parse_frequency(text: str) -> dict:
-    """Turn '1+0+1', 'BD', 'TDS', 'HS' into suggested daily times.
+    """Turn '1+0+1', 'BD', 'TDS', 'HS' or Urdu wording into suggested daily times.
 
     The times are suggestions only; the patient confirms or changes them.
+    'per_dose' is the amount written in a 4+4+4 style pattern (when not 1).
     """
     raw = (text or '').strip()
     lowered = raw.lower()
@@ -161,13 +174,39 @@ def parse_frequency(text: str) -> dict:
     if pattern:
         parts = [p for p in pattern.groups() if p is not None]
         slots = _SLOTS[len(parts)]
-        times = [slot for part, slot in zip(parts, slots) if part not in ('0',)]
-        return {'times': times, 'label': '+'.join(parts), 'as_needed': False, 'needs_check': not times}
+        times = [slot for part, slot in zip(parts, slots) if part != '0']
+        amounts = {p for p in parts if p != '0'}
+        per_dose = None
+        if len(amounts) == 1:
+            amount = amounts.pop()
+            if amount != '1':
+                per_dose = _QUANTITY.get(amount, amount)
+        return {'times': times, 'label': '+'.join(parts), 'as_needed': False,
+                'needs_check': not times, 'per_dose': per_dose}
     for regex, label, times in _WORDS:
         if re.search(regex, lowered):
-            return {'times': list(times), 'label': label,
-                    'as_needed': label == 'as_needed', 'needs_check': label == 'as_needed'}
-    return {'times': [], 'label': raw or None, 'as_needed': False, 'needs_check': True}
+            return {'times': list(times), 'label': label, 'as_needed': label == 'as_needed',
+                    'needs_check': label == 'as_needed', 'per_dose': None}
+    if any(word in raw for word in _URDU_AS_NEEDED):
+        return {'times': [], 'label': 'as_needed', 'as_needed': True, 'needs_check': True, 'per_dose': None}
+    slots = [time for word, time in _URDU_SLOTS if word in raw]
+    if slots:
+        return {'times': slots, 'label': raw, 'as_needed': False, 'needs_check': False, 'per_dose': None}
+    for words, label, times in _URDU_COUNTS:
+        if any(word in raw for word in words):
+            return {'times': list(times), 'label': label, 'as_needed': False, 'needs_check': False, 'per_dose': None}
+    if any(word in raw for word in _URDU_DAILY):
+        return {'times': ['08:00'], 'label': 'once a day', 'as_needed': False, 'needs_check': False, 'per_dose': None}
+    return {'times': [], 'label': raw or None, 'as_needed': False, 'needs_check': True, 'per_dose': None}
+
+
+def _per_dose_text(amount: str, form: str) -> str:
+    form = form.lower()
+    unit = ('tablets' if 'tab' in form else 'capsules' if 'cap' in form
+            else 'drops' if 'drop' in form else 'ml' if 'syr' in form or 'syp' in form else '')
+    if amount == 'half':
+        return f'Half {unit[:-1] if unit.endswith("s") else unit} each time'.replace('  ', ' ').strip()
+    return f'{amount} {unit} each time'.replace('  ', ' ')
 
 
 def parse_duration_days(text: str) -> int | None:
@@ -186,6 +225,8 @@ Copy exactly what is written for each medicine. Do NOT guess, correct, or add me
 If a word is not clearly legible, write "unreadable" for that field and give low confidence.
 Common notation: Tab./Cap./Syp./Inj. prefixes; OD, BD, TDS, QID, HS, SOS; the
 "1+0+1" style means morning + afternoon + night; durations like "x 5 days" or "1/12" (one month).
+Directions are often in Urdu (e.g. روزانہ, صبح, شام, رات, دن میں دو بار): copy Urdu text in Urdu
+script exactly as written; do not translate it.
 Ignore patient names, phone numbers, doctor details, diagnoses and notes that are not medicines.
 Return JSON only."""
 
@@ -233,17 +274,19 @@ FIELDS_HINT = (
 
 
 def _request_configs() -> list[tuple[str, dict]]:
-    """Structured-output settings, newest API format first.
+    """Structured-output settings, most widely accepted format first.
 
-    Google has renamed these fields over time, so older formats are kept as
+    Google has renamed these fields over time, so other formats are kept as
     fallbacks. The last option asks for JSON in the prompt only.
     """
+    schema = {'responseMimeType': 'application/json', 'responseJsonSchema': SCHEMA}
     return [
+        # Low thinking is much faster and enough for copying a prescription.
+        ('schema+low-thinking', {'temperature': 0, **schema, 'thinkingConfig': {'thinkingLevel': 'low'}}),
+        ('responseJsonSchema', {'temperature': 0, **schema}),
+        ('json-only', {'temperature': 0, 'responseMimeType': 'application/json'}),
         ('responseFormat', {'temperature': 0, 'responseFormat': {
             'text': {'mimeType': 'application/json', 'schema': SCHEMA}}}),
-        ('responseJsonSchema', {'temperature': 0, 'responseMimeType': 'application/json',
-                                'responseJsonSchema': SCHEMA}),
-        ('json-only', {'temperature': 0, 'responseMimeType': 'application/json'}),
     ]
 
 
@@ -284,6 +327,8 @@ def gemini_reader(api_key: str | None = None, model: str | None = None,
                     return _parse(response)
                 detail = _google_error(response)
                 log.warning('Gemini %s with model=%s config=%s: %s', response.status_code, name, label, detail)
+                if 'location is not supported' in detail.lower():
+                    raise ReaderFailed('The reading service does not accept requests from this server\'s region.')
                 if response.status_code == 404:
                     break  # Model not available for this key: try the next model.
                 if response.status_code == 400 and 'API key' not in detail:
@@ -352,6 +397,12 @@ def build_drafts(first: dict, second: dict | None = None) -> dict:
             notes.append('Marked "as needed". CareLink reminders need fixed times, so add times only if your doctor gave them.')
         elif frequency['needs_check']:
             notes.append('How often to take it could not be read. Enter the times yourself.')
+        if status == 'unknown' and read_name and read_name.lower() != 'unreadable':
+            notes.append('Not in CareLink\'s drug list (for example a homeopathic or less common medicine). Check the name carefully.')
+        instructions = (item.get('instructions') or '').strip()
+        if frequency.get('per_dose'):
+            amount = _per_dose_text(frequency['per_dose'], item.get('form') or '')
+            instructions = f'{amount}, {instructions}' if instructions else amount
         drafts.append({
             'id': f'draft-{index + 1}',
             'read_name': read_name or 'unreadable',
@@ -367,7 +418,7 @@ def build_drafts(first: dict, second: dict | None = None) -> dict:
             'as_needed': frequency['as_needed'],
             'duration_text': (item.get('duration') or '').strip(),
             'duration_days': parse_duration_days(item.get('duration', '')),
-            'instructions': (item.get('instructions') or '').strip(),
+            'instructions': instructions,
             'line_text': (item.get('line_text') or '').strip(),
             'confidence': round(confidence, 2),
             'notes': notes,

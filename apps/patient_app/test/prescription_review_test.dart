@@ -163,4 +163,15 @@ void main() {
     final field = tester.widget<TextField>(find.byKey(const ValueKey('draft-1-name')));
     expect(field.controller!.text, 'Amlodipine');
   });
+
+  testWidgets('a medicine outside the drug list gets an amber check badge', (tester) async {
+    final api = UiApi();
+    await openReview(tester, api, [
+      draftJson(name: 'Anacardium 200 with a long handwritten name', match: 'unknown'),
+    ]);
+    // A long name and the longer badge must share the row without overflowing.
+    expect(find.text('Not in drug list – please check'), findsOneWidget);
+    expect(find.text('Not recognised'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

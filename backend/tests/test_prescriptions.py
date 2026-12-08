@@ -34,6 +34,33 @@ def test_unclear_or_as_needed_frequency_is_never_guessed():
     assert unclear['times'] == [] and unclear['needs_check'] is True
 
 
+def test_urdu_frequency_words_become_suggested_times():
+    assert parse_frequency('روزانہ ایک خوراک')['times'] == ['08:00']
+    assert parse_frequency('روزانہ')['times'] == ['08:00']
+    assert parse_frequency('صبح شام')['times'] == ['08:00', '20:00']
+    assert parse_frequency('رات کو')['times'] == ['22:00']
+    assert parse_frequency('دن میں دو بار')['times'] == ['08:00', '20:00']
+    assert parse_frequency('دن میں تین بار')['times'] == ['08:00', '14:00', '20:00']
+    assert parse_frequency('ضرورت کے وقت')['as_needed'] is True
+
+
+def test_amount_per_dose_is_kept_from_4_plus_4_plus_4():
+    four = parse_frequency('4+4+4')
+    assert four['times'] == ['08:00', '14:00', '20:00'] and four['per_dose'] == '4'
+    assert parse_frequency('1+0+1')['per_dose'] is None
+    assert parse_frequency('½+0+½')['per_dose'] == 'half'
+    assert parse_frequency('2+1+2')['per_dose'] is None   # mixed amounts: left to the patient
+    draft = build_drafts(reading(medicine('Kali Phos', frequency='4+4+4', form='tablet',
+                                          instructions='after meal')))['items'][0]
+    assert draft['instructions'] == '4 tablets each time, after meal'
+
+
+def test_names_outside_the_drug_list_explain_why():
+    draft = build_drafts(reading(medicine('Anacardium 200')))['items'][0]
+    assert draft['match'] == 'unknown' and draft['name'] == 'Anacardium 200'
+    assert any("drug list" in note for note in draft['notes'])
+
+
 def test_durations():
     assert parse_duration_days('x 5 days') == 5
     assert parse_duration_days('2 weeks') == 14
@@ -148,18 +175,36 @@ def test_reader_falls_back_to_older_request_format_and_model():
     calls = []
 
     def post(url, json, **kwargs):
-        calls.append((url.split('/models/')[1].split(':')[0], next(iter(k for k in json['generationConfig'] if k != 'temperature'))))
+        config = json['generationConfig']
+        label = ('thinking' if 'thinkingConfig' in config else 'schema' if 'responseJsonSchema' in config
+                 else 'format' if 'responseFormat' in config else 'json')
+        calls.append((url.split('/models/')[1].split(':')[0], label))
         if len(calls) == 1:
             return _answer(404, {'error': {'message': 'model not found'}})
         if len(calls) == 2:
-            return _answer(400, {'error': {'message': 'Unknown name "responseFormat"'}})
+            return _answer(400, {'error': {'message': 'Unknown name "thinkingConfig"'}})
+        if len(calls) == 3:
+            return _answer(400, {'error': {'message': 'Unknown name "responseJsonSchema"'}})
         return _ok()
 
     result = gemini_reader('test-key', 'missing-model', post=post)(b'photo', 'image/jpeg')
     assert result['medicines'][0]['name'] == 'Losartan'
-    assert calls == [('missing-model', 'responseFormat'),
-                     ('gemini-3.5-flash', 'responseFormat'),
-                     ('gemini-3.5-flash', 'responseMimeType')]
+    assert calls == [('missing-model', 'thinking'),
+                     ('gemini-3.5-flash', 'thinking'),
+                     ('gemini-3.5-flash', 'schema'),
+                     ('gemini-3.5-flash', 'json')]
+
+
+def test_reader_asks_for_low_thinking_first_for_speed():
+    sent = []
+
+    def post(url, json, **kwargs):
+        sent.append(json['generationConfig'])
+        return _ok()
+
+    gemini_reader('k', post=post)(b'photo', 'image/jpeg')
+    assert sent[0]['thinkingConfig'] == {'thinkingLevel': 'low'}
+    assert len(sent) == 1
 
 
 def test_reader_reports_key_and_quota_problems_clearly():
@@ -169,3 +214,15 @@ def test_reader_reports_key_and_quota_problems_clearly():
     busy = gemini_reader('k', post=lambda *a, **k: _answer(429, {'error': {'message': 'quota'}}))
     with pytest.raises(_ReaderFailed, match='wait a minute'):
         busy(b'photo', 'image/jpeg')
+
+
+def test_reader_stops_at_once_on_a_location_refusal():
+    calls = []
+
+    def post(*args, **kwargs):
+        calls.append(1)
+        return _answer(400, {'error': {'message': 'User location is not supported for the API use.'}})
+
+    with pytest.raises(_ReaderFailed, match='region'):
+        gemini_reader('k', post=post)(b'photo', 'image/jpeg')
+    assert len(calls) == 1

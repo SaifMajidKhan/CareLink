@@ -368,10 +368,10 @@ class _MatchBadge extends StatelessWidget {
         const Color(0xFFFEF3C7),
       ),
       _ => (
-        'Not recognised',
+        'Not in drug list – please check',
         Icons.help_outline_rounded,
-        AppTheme.danger,
-        const Color(0xFFFEF2F2),
+        AppTheme.amber,
+        const Color(0xFFFEF3C7),
       ),
     };
     return Container(
@@ -382,7 +382,9 @@ class _MatchBadge extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: fg),
           const SizedBox(width: 5),
-          Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg)),
+          Flexible(
+            child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg)),
+          ),
         ],
       ),
     );
@@ -453,7 +455,8 @@ class _DraftCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              _MatchBadge(draft.match),
+              const SizedBox(width: 8),
+              Flexible(child: _MatchBadge(draft.match)),
             ],
           ),
           const SizedBox(height: 8),

@@ -2,7 +2,7 @@
 class AppConfig {
   static const apiBase = String.fromEnvironment(
     'CARELINK_API',
-    defaultValue: 'https://carelink-api-orjq.onrender.com',
+    defaultValue: 'https://carelink-api-us.onrender.com',
   );
   static const callbackScheme = 'carelink';
   static const callbackHost = 'auth';
