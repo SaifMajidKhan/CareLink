@@ -302,6 +302,23 @@ def test_every_free_model_is_tried_before_giving_up():
                     'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 
 
+def test_a_busy_model_passes_to_the_next_model():
+    used = []
+
+    def post(url, json, **kwargs):
+        model = url.split('/models/')[1].split(':')[0]
+        used.append(model)
+        if model == 'gemini-3.6-flash':
+            return _answer(429, {'error': {'message': 'quota'}})
+        if model == 'gemini-3.8-flash':
+            return _answer(503, {'error': {'message': 'This model is currently experiencing high demand.'}})
+        return _ok()
+
+    result = gemini_reader('k', post=post)(b'photo', 'image/jpeg')
+    assert result['medicines'][0]['name'] == 'Losartan'
+    assert used == ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash']
+
+
 def test_each_patient_has_a_daily_scan_limit(tmp_path, monkeypatch):
     monkeypatch.setenv('PRESCRIPTION_DAILY_LIMIT', '2')
     c = setup(tmp_path)

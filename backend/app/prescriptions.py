@@ -320,7 +320,7 @@ def gemini_reader(api_key: str | None = None, model: str | None = None,
             {'text': PROMPT + '\n' + FIELDS_HINT},
             {'inline_data': {'mime_type': mime, 'data': base64.b64encode(image).decode()}},
         ]
-        busy = False
+        busy = overloaded = False
         for name in models:
             for label, config in _request_configs():
                 call_started = time.monotonic()
@@ -352,7 +352,11 @@ def gemini_reader(api_key: str | None = None, model: str | None = None,
                     # Each model has its own free quota: try the next one.
                     busy = True
                     break
-                raise ReaderFailed('The reading service is busy. Please try again.')
+                # Overloaded or failing (5xx): another model may still answer.
+                overloaded = True
+                break
+        if overloaded:
+            raise ReaderFailed('The reading service is busy right now. Please try again in a few minutes or enter the medicines manually.')
         if busy:
             raise ReaderFailed('Prescription reading has reached its limit for now. Please try again later or enter the medicines manually.')
         raise ReaderFailed('The reading service did not accept the request. Please try again later.')
@@ -510,9 +514,9 @@ def read_prescription(reader: Callable[[bytes, str], dict], image: bytes, mime: 
         # Do not wait for a slow reading; it finishes (or times out) on its own.
         pool.shutdown(wait=False, cancel_futures=True)
     if not readings:
-        limit = next((f for f in failures if 'limit' in f), None)
-        if limit:
-            raise ReaderFailed(limit)
+        # Show the reason the reading service gave (limit, busy, key problem).
+        if failures:
+            raise ReaderFailed(failures[0])
         if time.monotonic() - started >= deadline - 0.05:
             raise ReaderFailed('Reading the photo took too long. Please try again.')
         raise ReaderFailed('The photo could not be read. Please try again.')
