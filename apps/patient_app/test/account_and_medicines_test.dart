@@ -85,6 +85,7 @@ void main() {
     expect(find.text('Pakistan time'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('more-amlodipine')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('medicine-stop')));
     await tester.tap(find.byKey(const ValueKey('medicine-stop')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Stop taking'));
@@ -101,6 +102,7 @@ void main() {
     await openMedicines(tester, api: api);
     await tester.tap(find.byKey(const ValueKey('more-amlodipine')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('medicine-delete')));
     await tester.tap(find.byKey(const ValueKey('medicine-delete')));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));

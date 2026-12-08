@@ -128,7 +128,7 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
             SnackBar(
               content: Text(
                 value
-                    ? '${row['name']} is important. Your caregivers will be alerted if a dose is not confirmed.'
+                    ? '${row['name']} is important. Your caregivers are alerted if a dose is not confirmed.'
                     : '${row['name']} is no longer marked important.',
               ),
             ),
@@ -153,8 +153,11 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
     final action = await showModalBottomSheet<_MedicineAction>(
       context: context,
       showDragHandle: true,
+      // Taller sheet that scrolls, so every option fits on small phones.
+      isScrollControlled: true,
       builder: (sheet) => SafeArea(
-        child: Column(
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
@@ -197,6 +200,7 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
             ),
             const SizedBox(height: 8),
           ],
+          ),
         ),
       ),
     );
