@@ -27,9 +27,15 @@ class ScheduleCreate(BaseModel):
         if len(self.days_of_week) != len(set(self.days_of_week)):
             raise ValueError("Duplicate weekdays are not allowed")
 
+        
         if self.scheduled_time.tzinfo is not None:
             raise ValueError(
                 "Scheduled time must not contain a timezone offset"
+            )
+
+        if self.scheduled_time.microsecond != 0:
+            raise ValueError(
+                "Scheduled time must not contain fractional seconds"
             )
 
         return self

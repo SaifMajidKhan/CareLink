@@ -55,6 +55,12 @@ def get_patient_medication(
         )
     )
 
+class InvalidMedicationFieldError(ValueError):
+    """A required medication field was explicitly set to null."""
+
+    def __init__(self, field: str):
+        self.field = field
+        super().__init__(f"{field} cannot be null")
 class InvalidMedicationDatesError(Exception):
     """Medication end date cannot precede its start date."""
 
@@ -73,7 +79,7 @@ def update_medication(
 
     for field in ("name", "dosage", "start_date"):
         if field in changes and changes[field] is None:
-            raise ValueError(f"{field} cannot be null")
+            raise InvalidMedicationFieldError(field)
 
     new_start = changes.get("start_date", medication.start_date)
     new_end = changes.get("end_date", medication.end_date)

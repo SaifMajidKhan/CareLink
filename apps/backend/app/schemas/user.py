@@ -1,19 +1,34 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+)
 
 from app.models import UserRole
 
 
+
 class UserCreate(BaseModel):
-    """Data accepted when registering a new patient."""
+    """Data accepted when registering a new user."""
 
     model_config = ConfigDict(extra="forbid")
 
     full_name: str = Field(min_length=2, max_length=150)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def normalize_full_name(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+
+        return value
 
 
 class UserRead(BaseModel):

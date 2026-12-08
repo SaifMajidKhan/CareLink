@@ -19,6 +19,7 @@ from app.services.medication_service import (
     update_medication,
     deactivate_medication,
     MedicationScheduleConflictError,
+    InvalidMedicationFieldError,
 )
 
 router = APIRouter(
@@ -125,11 +126,21 @@ def edit_medication(
             detail="Medication dates conflict with active schedules",
         )
 
-    except ValueError as exc:
+    
+    except InvalidMedicationFieldError as exc:
+        messages = {
+            "name": "name cannot be null",
+            "dosage": "dosage cannot be null",
+            "start_date": "start_date cannot be null",
+        }
+
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(exc),
-        )
+            detail=messages.get(
+                exc.field,
+                "Invalid medication field",
+            ),
+        ) from None
 
 
 @router.patch(
