@@ -231,6 +231,7 @@ def list_caregiver_alerts(
             PatientCaregiver.is_active.is_(True),
             PatientCaregiver.status
             == CaregiverRelationshipStatus.ACCEPTED,
+            PatientCaregiver.responded_at.is_not(None),
             caregiver_user.role == UserRole.CAREGIVER,
             caregiver_user.is_active.is_(True),
             patient_user.role == UserRole.PATIENT,

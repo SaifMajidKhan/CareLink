@@ -31,6 +31,25 @@ from tests.consent_helpers import (
 
 from tests import test_caregiver_consent_security as security
 
+from unittest.mock import patch
+
+from sqlalchemy import select
+
+from app.models import CaregiverAlert
+
+from app.services.alert_service import (
+    AlertAccessDeniedError,
+    AlertNotFoundError,
+    create_caregiver_alert,
+    list_caregiver_alerts,
+    acknowledge_caregiver_alert,
+)
+
+from app.services.alert_generation_service import (
+    generate_patient_caregiver_alerts,
+)
+
+from tests.test_alert_service import sample_assessment
 
 REMOVED_CONSTRAINTS = {
     "ck_patient_caregivers_ck_caregiver_consent_active",
@@ -294,3 +313,207 @@ def test_legacy_consent_excluded_from_generation(
         consent_status,
         is_active,
     )
+
+
+def remove_consent_timestamp(
+    db,
+    patient_id,
+    caregiver_id,
+):
+    relationship = db.scalar(
+        select(PatientCaregiver).where(
+            PatientCaregiver.patient_id == patient_id,
+            PatientCaregiver.caregiver_id == caregiver_id,
+        )
+    )
+
+    assert relationship is not None
+
+    assert (
+        relationship.status
+        == CaregiverRelationshipStatus.ACCEPTED
+    )
+
+    assert relationship.is_active is True
+    assert relationship.responded_at is not None
+
+    relationship.responded_at = None
+    db.commit()
+
+
+def create_timestamp_test_alert(
+    db,
+    patient_id,
+    caregiver_id,
+):
+    return create_caregiver_alert(
+        db=db,
+        patient_id=patient_id,
+        caregiver_id=caregiver_id,
+        assessment=sample_assessment(),
+        severity="high",
+        title="Consent timestamp test",
+        message="Synthetic security test alert",
+    )
+
+
+def test_missing_consent_timestamp_denies_access(
+    legacy_security_accounts,
+):
+    TestSession, patient_id, caregiver_id = (
+        legacy_security_accounts
+    )
+
+    with TestSession() as db:
+        assert caregiver_has_access(
+            db,
+            caregiver_id,
+            patient_id,
+        )
+
+        remove_consent_timestamp(
+            db,
+            patient_id,
+            caregiver_id,
+        )
+
+        assert not caregiver_has_access(
+            db,
+            caregiver_id,
+            patient_id,
+        )
+
+
+def test_missing_consent_timestamp_prevents_alert_creation(
+    legacy_security_accounts,
+):
+    TestSession, patient_id, caregiver_id = (
+        legacy_security_accounts
+    )
+
+    with TestSession() as db:
+        remove_consent_timestamp(
+            db,
+            patient_id,
+            caregiver_id,
+        )
+
+        with pytest.raises(AlertAccessDeniedError):
+            create_timestamp_test_alert(
+                db,
+                patient_id,
+                caregiver_id,
+            )
+
+        assert db.scalars(
+            select(CaregiverAlert)
+        ).all() == []
+
+
+def test_missing_consent_timestamp_hides_existing_alert(
+    legacy_security_accounts,
+):
+    TestSession, patient_id, caregiver_id = (
+        legacy_security_accounts
+    )
+
+    with TestSession() as db:
+        alert = create_timestamp_test_alert(
+            db,
+            patient_id,
+            caregiver_id,
+        )
+
+        alert_id = alert.id
+
+        assert len(
+            list_caregiver_alerts(db, caregiver_id)
+        ) == 1
+
+        remove_consent_timestamp(
+            db,
+            patient_id,
+            caregiver_id,
+        )
+
+        assert list_caregiver_alerts(
+            db,
+            caregiver_id,
+        ) == []
+
+        assert db.get(
+            CaregiverAlert,
+            alert_id,
+        ) is not None
+
+
+def test_missing_consent_timestamp_prevents_acknowledgment(
+    legacy_security_accounts,
+):
+    TestSession, patient_id, caregiver_id = (
+        legacy_security_accounts
+    )
+
+    with TestSession() as db:
+        alert = create_timestamp_test_alert(
+            db,
+            patient_id,
+            caregiver_id,
+        )
+
+        alert_id = alert.id
+
+        remove_consent_timestamp(
+            db,
+            patient_id,
+            caregiver_id,
+        )
+
+        with pytest.raises(AlertNotFoundError):
+            acknowledge_caregiver_alert(
+                db,
+                caregiver_id,
+                alert_id,
+            )
+
+        stored = db.get(
+            CaregiverAlert,
+            alert_id,
+        )
+
+        assert stored.is_acknowledged is False
+        assert stored.acknowledged_at is None
+
+
+def test_missing_consent_timestamp_excluded_from_generation(
+    legacy_security_accounts,
+):
+    TestSession, patient_id, caregiver_id = (
+        legacy_security_accounts
+    )
+
+    with TestSession() as db:
+        remove_consent_timestamp(
+            db,
+            patient_id,
+            caregiver_id,
+        )
+
+        with patch(
+            "app.services.alert_generation_service."
+            "get_patient_risk_assessment",
+            return_value=sample_assessment(),
+        ):
+            result = generate_patient_caregiver_alerts(
+                db,
+                patient_id,
+            )
+
+        assert result["should_alert"] is True
+        assert result["caregivers_processed"] == 0
+        assert result["alerts_created"] == 0
+        assert result["alerts_existing"] == 0
+
+        assert db.scalars(
+            select(CaregiverAlert)
+        ).all() == []

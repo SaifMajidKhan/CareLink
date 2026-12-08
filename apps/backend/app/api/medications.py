@@ -126,7 +126,7 @@ def edit_medication(
             detail="Medication dates conflict with active schedules",
         )
 
-    
+
     except InvalidMedicationFieldError as exc:
         messages = {
             "name": "name cannot be null",

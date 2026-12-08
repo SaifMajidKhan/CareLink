@@ -5,7 +5,9 @@ from sqlalchemy.orm import Session
 from app.core.security import hash_password
 from app.models import User, UserRole
 from app.schemas.user import UserCreate
-
+from app.core.database_errors import (
+    is_unique_constraint_violation,
+)
 
 class EmailAlreadyRegisteredError(Exception):
     pass
@@ -54,9 +56,19 @@ def register_user(
 
     try:
         db.commit()
-    except IntegrityError:
+
+    except IntegrityError as exc:
         db.rollback()
-        raise EmailAlreadyRegisteredError()
+
+        if is_unique_constraint_violation(
+            exc,
+            constraint_name="ix_users_email",
+            sqlite_columns=("users.email",),
+        ):
+            raise EmailAlreadyRegisteredError() from None
+
+        raise
+
 
     db.refresh(user)
 

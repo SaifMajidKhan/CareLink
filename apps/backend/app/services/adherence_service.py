@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.models import AdherenceEvent, MedicationSchedule
 from app.schemas.adherence import AdherenceEventCreate
-
+from app.core.database_errors import (
+    is_unique_constraint_violation,
+)
 
 class InvalidDoseOccurrenceError(Exception):
     pass
@@ -90,9 +92,24 @@ def create_adherence_event(
 
     try:
         db.commit()
-    except IntegrityError:
+
+    except IntegrityError as exc:
         db.rollback()
-        raise DuplicateDoseEventError()
+
+        if is_unique_constraint_violation(
+            exc,
+            constraint_name=(
+                "uq_adherence_schedule_occurrence"
+            ),
+            sqlite_columns=(
+                "adherence_events.schedule_id",
+                "adherence_events.scheduled_for",
+            ),
+        ):
+            raise DuplicateDoseEventError() from None
+
+        raise
+
 
     db.refresh(event)
     return event
