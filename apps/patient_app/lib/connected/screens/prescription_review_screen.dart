@@ -39,6 +39,9 @@ class _PrescriptionReviewScreenState extends State<PrescriptionReviewScreen> {
   bool _saving = false;
   String? _error;
 
+  /// The one medicine that is open for checking; the rest stay one line each.
+  String? _open;
+
   @override
   void initState() {
     super.initState();
@@ -53,6 +56,26 @@ class _PrescriptionReviewScreenState extends State<PrescriptionReviewScreen> {
         'instructions': TextEditingController(text: draft.instructions),
       };
     }
+    _open = (_drafts.where((d) => !d.clinic).firstOrNull ?? _drafts.firstOrNull)?.id;
+  }
+
+  /// Regular medicines first, then injections and one-time doses.
+  List<PrescriptionDraft> get _ordered => [
+    ..._drafts.where((d) => !d.clinic),
+    ..._drafts.where((d) => d.clinic),
+  ];
+
+  void _confirm(PrescriptionDraft draft, bool value) {
+    setState(() {
+      draft.confirmed = value;
+      if (value) {
+        // Close this one and open the next regular medicine still to check.
+        _open = _ordered
+            .where((d) => !d.confirmed && !d.saved && !d.clinic)
+            .firstOrNull
+            ?.id;
+      }
+    });
   }
 
   @override
@@ -205,12 +228,28 @@ class _PrescriptionReviewScreenState extends State<PrescriptionReviewScreen> {
             const SizedBox(height: 8),
             CareNotice(warning, warning: true, icon: Icons.warning_amber_rounded),
           ],
-          for (final draft in _drafts) ...[
-            const SizedBox(height: 14),
+          if (_drafts.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Tap a medicine to check it. Tick the box when it matches your prescription.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+          for (final draft in _ordered) ...[
+            if (draft.clinic && draft == _ordered.firstWhere((d) => d.clinic)) ...[
+              const CareSectionHeading('Injections and one-time doses'),
+              const CareNotice(
+                'Usually given at a hospital or clinic. They are only added if you tick them, for example an injection you give yourself at home.',
+                icon: Icons.vaccines_outlined,
+              ),
+            ],
+            const SizedBox(height: 10),
             _DraftCard(
               key: ValueKey(draft.id),
               draft: draft,
-              number: _drafts.indexOf(draft) + 1,
+              number: _ordered.indexOf(draft) + 1,
+              expanded: _open == draft.id,
+              onToggle: () => setState(() => _open = _open == draft.id ? null : draft.id),
               fields: _fields[draft.id]!,
               onChanged: () => _changed(draft),
               onSuggestion: (value) {
@@ -226,14 +265,14 @@ class _PrescriptionReviewScreenState extends State<PrescriptionReviewScreen> {
                 draft.durationDays = null;
                 draft.confirmed = false;
               }),
-              onConfirm: (value) => setState(() => draft.confirmed = value),
+              onConfirm: (value) => _confirm(draft, value),
               onRemove: () => _remove(draft),
             ),
           ],
           if (_drafts.isEmpty) ...[
             const SizedBox(height: 18),
             Text(
-              'No medicines to add. Go back to take a clearer photo, or add medicines by hand.',
+              'No medicines to add. Go back to take a clearer photo or enter the medicines manually.',
               style: Theme.of(context).textTheme.bodyLarge,
             ),
           ],
@@ -396,6 +435,8 @@ class _DraftCard extends StatelessWidget {
     super.key,
     required this.draft,
     required this.number,
+    required this.expanded,
+    required this.onToggle,
     required this.fields,
     required this.onChanged,
     required this.onSuggestion,
@@ -407,58 +448,121 @@ class _DraftCard extends StatelessWidget {
   });
   final PrescriptionDraft draft;
   final int number;
+  final bool expanded;
   final Map<String, TextEditingController> fields;
-  final VoidCallback onChanged, onAddTime, onOngoing, onRemove;
+  final VoidCallback onToggle, onChanged, onAddTime, onOngoing, onRemove;
   final ValueChanged<String> onSuggestion, onRemoveTime;
   final ValueChanged<bool> onConfirm;
 
+  /// One short line under the name: what is known, or what is missing.
+  String _summary(String? problem) {
+    final parts = [
+      if (draft.strength.trim().isNotEmpty) draft.strength.trim(),
+      if (draft.injection) 'Injection',
+      if (draft.times.isNotEmpty) draft.times.map(CareFormat.clock).join(', '),
+    ];
+    final missing = switch (problem) {
+      null => null,
+      'Enter the medicine name.' => 'needs a name',
+      'Add at least one daily time.' => 'needs a time',
+      _ => 'needs the dose',
+    };
+    return [...parts, if (missing != null) missing].join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     if (draft.saved) {
       return CareCard(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Row(
           children: [
             const Icon(Icons.check_circle_rounded, color: AppTheme.teal),
             const SizedBox(width: 10),
-            Expanded(
-              child: Text('${draft.name} added', style: Theme.of(context).textTheme.titleMedium),
-            ),
+            Expanded(child: Text('${draft.name} added', style: text.titleMedium)),
           ],
         ),
       );
     }
     final problem = draft.problem;
-    final readAs = draft.lineText.isNotEmpty ? draft.lineText : draft.readName;
+    final name = draft.name.trim().isEmpty ? 'Medicine $number' : draft.name.trim();
+    final (IconData icon, Color color, String status) = draft.confirmed
+        ? (Icons.check_circle_rounded, AppTheme.teal, 'Checked')
+        : draft.clinic
+        ? (Icons.vaccines_outlined, const Color(0xFF7C3AED), 'Usually given at a clinic')
+        : draft.match == 'matched' && draft.notes.isEmpty
+        ? (Icons.verified_outlined, AppTheme.teal, 'Recognised')
+        : (Icons.error_outline_rounded, AppTheme.amber, 'Needs a closer look');
     return CareCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      padding: EdgeInsets.zero,
       borderColor: draft.confirmed ? AppTheme.teal : AppTheme.border,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 14,
-                backgroundColor: AppTheme.tealSoft,
-                child: Text(
-                  '$number',
-                  style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.tealDark),
-                ),
+          InkWell(
+            onTap: onToggle,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 10, 6),
+              child: Row(
+                children: [
+                  Checkbox(
+                    key: ValueKey('${draft.id}-confirm'),
+                    value: draft.confirmed,
+                    semanticLabel: 'I checked $name against my prescription',
+                    onChanged: problem == null ? (value) => onConfirm(value ?? false) : null,
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$number. $name',
+                          style: text.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          _summary(problem),
+                          style: text.bodySmall?.copyWith(
+                            color: problem == null ? null : AppTheme.danger,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: status,
+                    child: Icon(icon, color: color, size: 22, semanticLabel: status),
+                  ),
+                  Icon(
+                    expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                    color: AppTheme.muted,
+                    semanticLabel: expanded ? 'Close' : 'Open to check',
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  draft.name.trim().isEmpty ? 'Medicine $number' : draft.name.trim(),
-                  style: Theme.of(context).textTheme.titleMedium,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(child: _MatchBadge(draft.match)),
-            ],
+            ),
           ),
+          if (expanded) _body(context, problem),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, String? problem) {
+    final readAs = draft.lineText.isNotEmpty ? draft.lineText : draft.readName;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Divider(height: 1),
+          const SizedBox(height: 10),
+          Align(alignment: Alignment.centerLeft, child: _MatchBadge(draft.match)),
           const SizedBox(height: 8),
           Text(
             'Read from photo: “$readAs”',
@@ -513,7 +617,7 @@ class _DraftCard extends StatelessWidget {
                   key: ValueKey('${draft.id}-strength'),
                   controller: fields['strength'],
                   onChanged: (_) => onChanged(),
-                  decoration: const InputDecoration(labelText: 'Strength', hintText: 'e.g. 5 mg'),
+                  decoration: const InputDecoration(labelText: 'Dose', hintText: '5 mg'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -523,25 +627,17 @@ class _DraftCard extends StatelessWidget {
                   key: ValueKey('${draft.id}-instructions'),
                   controller: fields['instructions'],
                   onChanged: (_) => onChanged(),
-                  decoration: const InputDecoration(labelText: 'Instructions', hintText: 'e.g. after meal'),
+                  decoration: const InputDecoration(labelText: 'Instructions', hintText: 'after meal'),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              const Icon(Icons.schedule_rounded, size: 20, color: AppTheme.muted),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  draft.frequencyText.isEmpty
-                      ? 'Daily times'
-                      : 'Daily times · prescription says “${draft.frequencyText}”',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
+          const SizedBox(height: 12),
+          Text(
+            draft.frequencyText.isEmpty
+                ? 'Daily times'
+                : 'Daily times · prescription says “${draft.frequencyText}”',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -561,12 +657,9 @@ class _DraftCard extends StatelessWidget {
               ),
             ],
           ),
-          if (draft.durationDays != null) ...[
-            const SizedBox(height: 10),
+          if (draft.durationDays != null)
             Row(
               children: [
-                const Icon(Icons.event_available_outlined, size: 20, color: AppTheme.muted),
-                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     'For ${draft.durationDays} days, then the schedule ends',
@@ -576,19 +669,14 @@ class _DraftCard extends StatelessWidget {
                 TextButton(onPressed: onOngoing, child: const Text('Make ongoing')),
               ],
             ),
-          ],
-          const Divider(height: 24),
-          CheckboxListTile(
-            key: ValueKey('${draft.id}-confirm'),
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: draft.confirmed,
-            onChanged: problem == null ? (value) => onConfirm(value ?? false) : null,
-            title: const Text('I checked this against my prescription'),
-            subtitle: problem == null
-                ? null
-                : Text(problem, style: const TextStyle(color: AppTheme.danger)),
-          ),
+          if (problem != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '$problem Then tick the box above.',
+                style: const TextStyle(color: AppTheme.danger),
+              ),
+            ),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(

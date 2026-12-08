@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../data/health_source.dart';
 import '../models/care_report.dart';
+import '../models/health_guide.dart';
 import '../models/health_summary.dart';
 import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
+import '../widgets/health_setup_guide.dart';
 import '../widgets/report_charts.dart';
 
 enum _State { loading, unavailable, needsUpdate, notConnected, connected, failed }
@@ -30,6 +32,8 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
   _State _state = _State.loading;
   HealthSummary? _summary;
   bool _busy = false;
+  String? _stepsProblem;
+  HealthGuide _guide = otherGuide;
 
   DateTime get _now => widget.today ?? DateTime.now();
 
@@ -56,6 +60,7 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
     if (_busy) return;
     setState(() => _busy = true);
     try {
+      _guide = guideFor(await widget.source.deviceMaker());
       final availability = await widget.source.availability();
       if (availability != HealthAvailability.available) {
         _set(availability == HealthAvailability.needsUpdate ? _State.needsUpdate : _State.unavailable);
@@ -68,13 +73,18 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
       final now = _now;
       final today = DateTime(now.year, now.month, now.day);
       final days = [for (var i = 6; i >= 0; i--) DateTime(today.year, today.month, today.day - i)];
-      final counts = await Future.wait([
-        for (final day in days)
-          widget.source.steps(
-            day,
-            day == today ? now : DateTime(day.year, day.month, day.day + 1),
-          ),
-      ]);
+      var counts = List.filled(days.length, 0);
+      _stepsProblem = null;
+      try {
+        counts = await Future.wait([
+          for (final day in days)
+            // Whole days: Samsung Health saves one record per day
+            // (00:00–23:59); asking only until "now" would scale it down.
+            widget.source.steps(day, DateTime(day.year, day.month, day.day + 1)),
+        ]);
+      } catch (error) {
+        _stepsProblem = _explain(error);
+      }
       final samples = await widget.source.samples(days.first, now);
       _summary = HealthSummary(
         steps: [for (var i = 0; i < days.length; i++) DailySteps(days[i], counts[i])],
@@ -86,6 +96,16 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// A short reason a patient (or a developer during testing) can act on.
+  String _explain(Object error) {
+    final text = '$error';
+    if (text.contains('SecurityException') || text.toLowerCase().contains('permission')) {
+      return 'CareLink is not allowed to read steps. Tap “Choose what to share” and turn on Steps.';
+    }
+    final short = text.length > 160 ? '${text.substring(0, 160)}…' : text;
+    return 'Steps could not be read from Health Connect ($short).';
   }
 
   void _set(_State state) {
@@ -166,6 +186,8 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
               icon: const Icon(Icons.link_rounded),
               label: const Text('Connect Health Connect'),
             ),
+            const SizedBox(height: 16),
+            HealthSetupGuide(initial: _guide),
           ],
           _State.failed => [
             const CareNotice(
@@ -192,10 +214,17 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
             style: text.bodySmall,
           ),
         ),
-      if (summary.isEmpty)
+      if (_stepsProblem != null) ...[
+        CareNotice(_stepsProblem!, warning: true),
+        const SizedBox(height: 10),
+      ] else if (summary.isEmpty) ...[
         const CareNotice(
-          'Connected, but no steps or readings were found for the last 7 days. Open your health app (for example Samsung Health) and check that it shares data with Health Connect.',
+          'Connected. Your health app is not sharing yet; follow these steps once.',
         ),
+        const SizedBox(height: 10),
+        HealthSetupGuide(initial: _guide),
+        const SizedBox(height: 12),
+      ],
       CareCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -271,7 +300,14 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
               : null,
         ),
       ],
-      const SizedBox(height: 16),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(
+        key: const ValueKey('health-permissions'),
+        onPressed: _busy ? null : _connect,
+        icon: const Icon(Icons.tune_rounded),
+        label: const Text('Choose what to share'),
+      ),
+      const SizedBox(height: 12),
       const CareNotice(
         'Read from your phone’s health apps with your permission. It stays on this phone and is not shared with your care team. Watch readings can differ from a blood-pressure cuff; this is not a diagnosis.',
       ),

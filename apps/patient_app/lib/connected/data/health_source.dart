@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:health/health.dart';
 
 /// One reading from the phone's health store (Health Connect).
@@ -33,6 +34,10 @@ abstract class HealthSource {
   /// a watch both record them.
   Future<int> steps(DateTime from, DateTime to);
   Future<List<HealthSample>> samples(DateTime from, DateTime to);
+
+  /// Phone maker and brand (for example "samsung", "Xiaomi Redmi"), used to
+  /// show setup steps for that phone.
+  Future<String> deviceMaker();
 }
 
 /// Google Health Connect (Android). Samsung Health, Mi Fitness, Fitbit and
@@ -55,6 +60,17 @@ class HealthConnectSource implements HealthSource {
     if (_configured) return;
     await _health.configure();
     _configured = true;
+  }
+
+  @override
+  Future<String> deviceMaker() async {
+    if (!Platform.isAndroid) return '';
+    try {
+      final info = await DeviceInfoPlugin().androidInfo;
+      return '${info.manufacturer} ${info.brand}';
+    } catch (_) {
+      return '';
+    }
   }
 
   @override
@@ -110,11 +126,9 @@ class HealthConnectSource implements HealthSource {
   @override
   Future<int> steps(DateTime from, DateTime to) async {
     await _ready();
-    try {
-      return await _health.getTotalStepsInInterval(from, to);
-    } catch (_) {
-      return 0;
-    }
+    // Errors are passed on so the screen can say what went wrong
+    // (for example, the Steps permission is off) instead of showing 0.
+    return _health.getTotalStepsInInterval(from, to);
   }
 
   @override

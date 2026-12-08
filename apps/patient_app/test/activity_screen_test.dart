@@ -1,4 +1,5 @@
 import 'package:carelink_patient/connected/data/health_source.dart';
+import 'package:carelink_patient/connected/models/health_guide.dart';
 import 'package:carelink_patient/connected/models/health_summary.dart';
 import 'package:carelink_patient/connected/screens/activity_screen.dart';
 import 'package:carelink_patient/core/theme/app_theme.dart';
@@ -24,6 +25,9 @@ class FakeHealthSource implements HealthSource {
     HealthSample('diastolic', 82, DateTime(2026, 12, 8, 8), 'com.mi.health'),
   ];
 
+  String maker = 'samsung samsung';
+  @override
+  Future<String> deviceMaker() async => maker;
   @override
   Future<HealthAvailability> availability() async => state;
   @override
@@ -37,8 +41,12 @@ class FakeHealthSource implements HealthSource {
 
   @override
   Future<bool> isConnected() async => connected;
+  Object? stepsError;
   @override
-  Future<int> steps(DateTime from, DateTime to) async => stepsByDay[from.day] ?? 0;
+  Future<int> steps(DateTime from, DateTime to) async {
+    if (stepsError != null) throw stepsError!;
+    return stepsByDay[from.day] ?? 0;
+  }
   @override
   Future<List<HealthSample>> samples(DateTime from, DateTime to) async => vitals;
 }
@@ -93,6 +101,49 @@ void main() {
     expect(find.text('80 bpm'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('128/82 mmHg'), 200);
     expect(find.text('128/82 mmHg'), findsOneWidget);
+  });
+
+  testWidgets('a blocked steps read is explained, not shown as 0', (tester) async {
+    final source = FakeHealthSource()..stepsError = Exception('SecurityException: READ_STEPS not granted');
+    await open(tester, source);
+    expect(find.textContaining('not allowed to read steps'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Choose what to share'), 200);
+    await tester.tap(find.text('Choose what to share'));
+    await tester.pumpAndSettle();
+    expect(source.connectCalls, 1);
+  });
+
+  test('picks setup steps from the phone maker', () {
+    expect(guideFor('samsung samsung').key, 'samsung');
+    expect(guideFor('Xiaomi Redmi').key, 'xiaomi');
+    expect(guideFor('Xiaomi POCO').key, 'xiaomi');
+    expect(guideFor('INFINIX Infinix').key, 'transsion');
+    expect(guideFor('TECNO TECNO').key, 'transsion');
+    expect(guideFor('Google google').key, 'other');
+    expect(guideFor('').key, 'other');
+  });
+
+  testWidgets('shows the guide for the detected phone, and lets the patient switch', (tester) async {
+    final source = FakeHealthSource(connected: false)..maker = 'Xiaomi Redmi';
+    await open(tester, source);
+    await tester.scrollUntilVisible(find.text('Set up on your Xiaomi, Redmi or POCO phone'), 200);
+    expect(find.textContaining('Third-party data'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Using a different phone?'), 200);
+    await tester.tap(find.text('Using a different phone?'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.widgetWithText(ChoiceChip, 'Samsung'), 200);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Samsung'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set up on your Samsung phone'), findsOneWidget);
+  });
+
+  testWidgets('connected with no data shows the setup steps', (tester) async {
+    final source = FakeHealthSource()
+      ..stepsByDay = {}
+      ..vitals = [];
+    await open(tester, source);
+    expect(find.text('Set up on your Samsung phone'), findsOneWidget);
+    expect(find.text('Open Samsung Health'), findsOneWidget);
   });
 
   testWidgets('declining permission keeps the connect button', (tester) async {

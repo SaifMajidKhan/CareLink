@@ -59,6 +59,29 @@ class _PrescriptionScanScreenState extends State<PrescriptionScanScreen> {
   bool _reading = false;
   String? _error;
 
+  /// Scans left today and the daily limit, from the server (null if unknown).
+  int? _left, _limit;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadQuota();
+  }
+
+  Future<void> _loadQuota() async {
+    try {
+      final quota = await widget.api.call('GET', '/prescriptions/quota');
+      if (mounted && quota is Map) {
+        setState(() {
+          _left = quota['left'] as int?;
+          _limit = quota['limit'] as int?;
+        });
+      }
+    } catch (_) {
+      // Not essential: the server still enforces the limit.
+    }
+  }
+
   Future<void> _pick({required bool camera}) async {
     setState(() => _error = null);
     try {
@@ -100,15 +123,18 @@ class _PrescriptionScanScreenState extends State<PrescriptionScanScreen> {
       );
       if (mounted && added != null && added > 0) {
         Navigator.pop(context, added);
+      } else if (mounted) {
+        _loadQuota(); // A scan was used even if nothing was added.
       }
     } on ApiFailure catch (failure) {
       if (mounted) {
         setState(
           () => _error = failure.status == 503
-              ? 'Prescription scanning is not set up on the server yet. You can still add medicines by hand.'
+              ? 'Prescription scanning is not set up on the server yet. You can still enter the medicines manually.'
               : failure.message,
         );
       }
+      _loadQuota();
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'The prescription could not be read. Please try again.');
@@ -156,6 +182,31 @@ class _PrescriptionScanScreenState extends State<PrescriptionScanScreen> {
               ),
             ),
           ],
+          if (_left != null && _limit != null) ...[
+            const SizedBox(height: 14),
+            Row(
+              key: const ValueKey('scan-quota'),
+              children: [
+                Icon(
+                  Icons.document_scanner_outlined,
+                  size: 18,
+                  color: _left == 0 ? AppTheme.danger : AppTheme.muted,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _left == 0
+                        ? 'No scans left today. You can enter the medicines manually.'
+                        : 'Scans left today: $_left of $_limit',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: _left == 0 ? AppTheme.danger : AppTheme.muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 14),
             CareNotice(_error!, error: true, icon: Icons.error_outline_rounded),
@@ -194,7 +245,7 @@ class _PrescriptionScanScreenState extends State<PrescriptionScanScreen> {
                 children: [
                   FilledButton.icon(
                     key: const ValueKey('scan-read'),
-                    onPressed: _reading ? null : _read,
+                    onPressed: _reading || _left == 0 ? null : _read,
                     icon: const Icon(Icons.auto_awesome_outlined),
                     label: Text(_reading ? 'Reading…' : 'Read prescription'),
                   ),

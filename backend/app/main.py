@@ -225,10 +225,32 @@ def create_app(url=None):
         # Newest measurement first, even when an older reading is entered later.
         return sorted(rows, key=lambda r: datetime.fromisoformat(r['measured_at']), reverse=True)
 
+    def scan_quota(s, u):
+        """Scans this patient has used today (Pakistan time) and the daily limit.
+
+        Reading a photo uses the shared Gemini quota (free tier: a few hundred
+        requests a day across all models), so each patient gets a fair share.
+        """
+        limit = max(1, int(os.getenv('PRESCRIPTION_DAILY_LIMIT', '5')))
+        local = datetime.now(ZoneInfo('Asia/Karachi'))
+        midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+        start = midnight.astimezone(timezone.utc).isoformat()
+        used = len(s.scalars(select(Audit.id).where(
+            Audit.actor == u.id, Audit.action == 'prescription.read', Audit.at >= start)).all())
+        return {'limit': limit, 'used': used, 'left': max(0, limit - used)}
+
+    @app.get('/prescriptions/quota')
+    def prescription_quota(u=Depends(patient), s=Depends(db)):
+        return scan_quota(s, u)
+
     @app.post('/prescriptions/extract')
     def extract_prescription(data: PrescriptionPhoto, u=Depends(patient), s=Depends(db)):
         """Read a prescription photo into editable drafts. Saves no schedule and no photo."""
         limiter.check(('prescription', u.id), 15)
+        quota = scan_quota(s, u)
+        if quota['left'] == 0:
+            raise HTTPException(429, f"You can scan up to {quota['limit']} prescriptions a day. "
+                                     'Please try again tomorrow or enter the medicines manually.')
         try:
             image = base64.b64decode(data.image_base64, validate=True)
         except ValueError:
@@ -245,6 +267,7 @@ def create_app(url=None):
         audit(s, u, 'prescription.read', f"{len(result['items'])} drafts")
         s.commit()
         result['notice'] = 'These are drafts read from a photo. Check every medicine against your prescription before adding it.'
+        result['scans_left'] = quota['left'] - 1
         return result
 
     @app.post('/readings', status_code=201)

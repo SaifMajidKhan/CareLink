@@ -121,7 +121,7 @@ def match_drug(read_name: str) -> dict:
     suggestions = []
     for score, candidate, gen in scored:
         label = candidate if candidate == gen else f'{candidate} ({gen})'
-        if score >= 0.6 and label not in suggestions:
+        if score >= 0.72 and label not in suggestions:
             suggestions.append(label)
         if len(suggestions) == 3:
             break
@@ -142,6 +142,7 @@ def match_drug(read_name: str) -> dict:
 # --------------------------------------------------------------------------
 _SLOTS = {3: ['08:00', '14:00', '20:00'], 4: ['08:00', '13:00', '18:00', '22:00']}
 _WORDS = [
+    (r'\b(stat|single dose|one dose|once only|one time)\b', 'one_time', []),
     (r'\b(sos|prn|as needed|when needed|if needed)\b', 'as_needed', []),
     (r'\b(qid|qds|four times)\b', 'four times a day', ['08:00', '12:00', '16:00', '20:00']),
     (r'\b(tds|tid|thrice|three times)\b', 'three times a day', ['08:00', '14:00', '20:00']),
@@ -187,7 +188,8 @@ def parse_frequency(text: str) -> dict:
     for regex, label, times in _WORDS:
         if re.search(regex, lowered):
             return {'times': list(times), 'label': label, 'as_needed': label == 'as_needed',
-                    'needs_check': label == 'as_needed', 'per_dose': None}
+                    'needs_check': label == 'as_needed', 'per_dose': None,
+                    'one_time': label == 'one_time'}
     if any(word in raw for word in _URDU_AS_NEEDED):
         return {'times': [], 'label': 'as_needed', 'as_needed': True, 'needs_check': True, 'per_dose': None}
     slots = [time for word, time in _URDU_SLOTS if word in raw]
@@ -302,7 +304,13 @@ def gemini_reader(api_key: str | None = None, model: str | None = None,
                   post: Callable[..., httpx.Response] | None = None) -> Callable[[bytes, str], dict]:
     key = api_key or os.getenv('GEMINI_API_KEY', '').strip()
     first = model or os.getenv('GEMINI_MODEL', 'gemini-3.6-flash').strip()
-    models = list(dict.fromkeys([first, 'gemini-3.5-flash', 'gemini-2.5-flash']))
+    # Free-tier quotas (CareLink project, Dec 2026): 3.6/3.8/3 Flash 20 requests
+    # a day each; 3.5 and 3.1 Flash Lite 500 a day each. The best reader is
+    # tried first; when it is over its quota the next one is used.
+    fallbacks = [m.strip() for m in os.getenv(
+        'GEMINI_FALLBACK_MODELS',
+        'gemini-3.8-flash,gemini-3-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite').split(',') if m.strip()]
+    models = list(dict.fromkeys([first, *fallbacks]))
     send = post or httpx.post
 
     def read(image: bytes, mime: str) -> dict:
@@ -312,6 +320,7 @@ def gemini_reader(api_key: str | None = None, model: str | None = None,
             {'text': PROMPT + '\n' + FIELDS_HINT},
             {'inline_data': {'mime_type': mime, 'data': base64.b64encode(image).decode()}},
         ]
+        busy = False
         for name in models:
             for label, config in _request_configs():
                 call_started = time.monotonic()
@@ -340,8 +349,12 @@ def gemini_reader(api_key: str | None = None, model: str | None = None,
                 if response.status_code in (401, 403) or 'API key' in detail:
                     raise ReaderFailed('Prescription reading is not set up correctly on the server (API key).')
                 if response.status_code == 429:
-                    raise ReaderFailed('Too many prescriptions were read just now. Please wait a minute and try again.')
+                    # Each model has its own free quota: try the next one.
+                    busy = True
+                    break
                 raise ReaderFailed('The reading service is busy. Please try again.')
+        if busy:
+            raise ReaderFailed('Prescription reading has reached its limit for now. Please try again later or enter the medicines manually.')
         raise ReaderFailed('The reading service did not accept the request. Please try again later.')
 
     return read
@@ -367,6 +380,15 @@ def _parse(response: httpx.Response) -> dict:
 # --------------------------------------------------------------------------
 def _key(item: dict) -> str:
     return clean_name(item.get('name', ''))
+
+
+_INJECTION = re.compile(r'^\s*(inj|injection)\b', re.I)
+
+
+def is_injection(item: dict) -> bool:
+    form = (item.get('form') or '').lower()
+    return 'inj' in form or any(
+        _INJECTION.match(item.get(field) or '') for field in ('name', 'line_text'))
 
 
 def build_drafts(first: dict, second: dict | None = None) -> dict:
@@ -397,9 +419,20 @@ def build_drafts(first: dict, second: dict | None = None) -> dict:
         if confidence < 0.6 and status == 'matched':
             status = 'check'
             notes.append('The handwriting was not clear.')
-        if frequency['as_needed']:
+        injection = is_injection(item)
+        insulin = (match['generic'] or '').lower().startswith('insulin')
+        # Most injections on a prescription are given once at the hospital or
+        # clinic. They are kept apart and are only added if the patient chooses.
+        clinic = injection and not insulin
+        if clinic:
+            notes.append('Injection: usually given at a hospital or clinic. Add it only if you inject it yourself at home.')
+        elif insulin and injection:
+            notes.append('Insulin injection you may give yourself at home. Check the units with your prescription.')
+        if frequency.get('one_time'):
+            notes.append('One-time dose ("stat"), usually given by the doctor or nurse. It does not need daily reminders.')
+        elif frequency['as_needed']:
             notes.append('Marked "as needed". CareLink reminders need fixed times, so add times only if your doctor gave them.')
-        elif frequency['needs_check']:
+        elif frequency['needs_check'] and not clinic:
             notes.append('How often to take it could not be read. Enter the times yourself.')
         if status == 'unknown' and read_name and read_name.lower() != 'unreadable':
             notes.append('Not in CareLink\'s drug list (for example a homeopathic or less common medicine). Check the name carefully.')
@@ -416,7 +449,9 @@ def build_drafts(first: dict, second: dict | None = None) -> dict:
             'match_score': match['score'],
             'suggestions': match['suggestions'],
             'strength': (item.get('strength') or '').strip(),
-            'form': (item.get('form') or '').strip(),
+            'form': (item.get('form') or '').strip() or ('injection' if injection else ''),
+            'injection': injection,
+            'clinic': clinic or bool(frequency.get('one_time')),
             'frequency_text': (item.get('frequency') or '').strip(),
             'times': frequency['times'],
             'as_needed': frequency['as_needed'],
@@ -428,7 +463,7 @@ def build_drafts(first: dict, second: dict | None = None) -> dict:
             'notes': notes,
         })
     if not drafts:
-        warnings.append('No medicines could be read. Try a clearer, well-lit photo, or add medicines by hand.')
+        warnings.append('No medicines could be read. Try a clearer, well-lit photo or enter the medicines manually.')
     return {'items': drafts, 'warnings': warnings}
 
 
@@ -450,6 +485,7 @@ def read_prescription(reader: Callable[[bytes, str], dict], image: bytes, mime: 
     try:
         futures = [pool.submit(reader, image, mime) for _ in range(2)]
         readings: list[dict] = []
+        failures: list[str] = []
         pending = set(futures)
         end_at = started + deadline
         while pending:
@@ -466,14 +502,17 @@ def read_prescription(reader: Callable[[bytes, str], dict], image: bytes, mime: 
                     readings.append(future.result())
                 except ReaderUnavailable:
                     raise
-                except ReaderFailed:
-                    pass
+                except ReaderFailed as error:
+                    failures.append(str(error))
             if readings and pending:
                 end_at = min(end_at, time.monotonic() + grace)
     finally:
         # Do not wait for a slow reading; it finishes (or times out) on its own.
         pool.shutdown(wait=False, cancel_futures=True)
     if not readings:
+        limit = next((f for f in failures if 'limit' in f), None)
+        if limit:
+            raise ReaderFailed(limit)
         if time.monotonic() - started >= deadline - 0.05:
             raise ReaderFailed('Reading the photo took too long. Please try again.')
         raise ReaderFailed('The photo could not be read. Please try again.')

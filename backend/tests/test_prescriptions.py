@@ -63,6 +63,28 @@ def test_names_outside_the_drug_list_explain_why():
     assert any("drug list" in note for note in draft['notes'])
 
 
+def test_injections_are_marked_and_clinic_ones_kept_apart():
+    drafts = build_drafts(reading(
+        medicine('Inj. Bestrix 1gm', frequency='', line_text='Inj. Bestrix 1gm-'),
+        medicine('Lantus', frequency='HS', form='injection'),
+        medicine('Inj. Decadron', frequency='stat'),
+        medicine('Amlodipine'),
+    ))['items']
+    bestrix, lantus, decadron, amlodipine = drafts
+    assert bestrix['injection'] and bestrix['clinic'] and bestrix['form'] == 'injection'
+    assert any('hospital or clinic' in n for n in bestrix['notes'])
+    assert not any('could not be read' in n for n in bestrix['notes'])
+    assert lantus['injection'] and not lantus['clinic'] and lantus['times'] == ['22:00']
+    assert decadron['clinic'] and decadron['times'] == []
+    assert any('One-time dose' in n for n in decadron['notes'])
+    assert not amlodipine['injection'] and not amlodipine['clinic']
+
+
+def test_suggestions_are_only_close_names():
+    assert 'Pantoprazole' not in match_drug('Toradol')['suggestions']
+    assert match_drug('Amlodipin')['suggestions'][0] == 'Amlodipine'
+
+
 def test_durations():
     assert parse_duration_days('x 5 days') == 5
     assert parse_duration_days('2 weeks') == 14
@@ -226,9 +248,9 @@ def test_reader_falls_back_to_older_request_format_and_model():
     result = gemini_reader('test-key', 'missing-model', post=post)(b'photo', 'image/jpeg')
     assert result['medicines'][0]['name'] == 'Losartan'
     assert calls == [('missing-model', 'thinking'),
-                     ('gemini-3.5-flash', 'thinking'),
-                     ('gemini-3.5-flash', 'schema'),
-                     ('gemini-3.5-flash', 'json')]
+                     ('gemini-3.8-flash', 'thinking'),
+                     ('gemini-3.8-flash', 'schema'),
+                     ('gemini-3.8-flash', 'json')]
 
 
 def test_reader_asks_for_low_thinking_first_for_speed():
@@ -248,8 +270,74 @@ def test_reader_reports_key_and_quota_problems_clearly():
     with pytest.raises(_ReaderFailed, match='API key'):
         bad_key(b'photo', 'image/jpeg')
     busy = gemini_reader('k', post=lambda *a, **k: _answer(429, {'error': {'message': 'quota'}}))
-    with pytest.raises(_ReaderFailed, match='wait a minute'):
+    with pytest.raises(_ReaderFailed, match='limit'):
         busy(b'photo', 'image/jpeg')
+
+
+def test_a_model_over_its_quota_falls_back_to_the_next_model():
+    used = []
+
+    def post(url, json, **kwargs):
+        model = url.split('/models/')[1].split(':')[0]
+        used.append(model)
+        if model == 'gemini-3.6-flash':
+            return _answer(429, {'error': {'message': 'You exceeded your current quota'}})
+        return _ok()
+
+    result = gemini_reader('k', post=post)(b'photo', 'image/jpeg')
+    assert result['medicines'][0]['name'] == 'Losartan'
+    assert used == ['gemini-3.6-flash', 'gemini-3.8-flash']
+
+
+def test_every_free_model_is_tried_before_giving_up():
+    used = []
+
+    def post(url, json, **kwargs):
+        used.append(url.split('/models/')[1].split(':')[0])
+        return _answer(429, {'error': {'message': 'quota'}})
+
+    with pytest.raises(_ReaderFailed, match='limit'):
+        gemini_reader('k', post=post)(b'photo', 'image/jpeg')
+    assert used == ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash',
+                    'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
+
+
+def test_each_patient_has_a_daily_scan_limit(tmp_path, monkeypatch):
+    monkeypatch.setenv('PRESCRIPTION_DAILY_LIMIT', '2')
+    c = setup(tmp_path)
+    c.app.state.prescription_reader = lambda image, mime: reading(medicine('Losartan'))
+    p, _ = register(c, 'quota@example.test')
+    other, _ = register(c, 'quota2@example.test')
+    assert c.get('/prescriptions/quota', headers=p).json() == {'limit': 2, 'used': 0, 'left': 2}
+    first = c.post('/prescriptions/extract', headers=p, json={'image_base64': PHOTO})
+    assert first.status_code == 200 and first.json()['scans_left'] == 1
+    assert c.post('/prescriptions/extract', headers=p, json={'image_base64': PHOTO}).status_code == 200
+    blocked = c.post('/prescriptions/extract', headers=p, json={'image_base64': PHOTO})
+    assert blocked.status_code == 429 and 'enter the medicines manually' in blocked.json()['detail']
+    assert c.get('/prescriptions/quota', headers=p).json()['left'] == 0
+    # Another patient still has their own scans.
+    assert c.post('/prescriptions/extract', headers=other, json={'image_base64': PHOTO}).status_code == 200
+
+
+def test_a_failed_read_does_not_use_up_a_scan(tmp_path, monkeypatch):
+    monkeypatch.setenv('PRESCRIPTION_DAILY_LIMIT', '1')
+    c = setup(tmp_path)
+
+    def broken(image, mime):
+        raise ReaderFailed('timeout')
+
+    c.app.state.prescription_reader = broken
+    p, _ = register(c, 'quota3@example.test')
+    assert c.post('/prescriptions/extract', headers=p, json={'image_base64': PHOTO}).status_code == 502
+    assert c.get('/prescriptions/quota', headers=p).json()['left'] == 1
+
+
+def test_the_quota_message_is_shown_when_no_reading_succeeds():
+    def reader(image, mime):
+        raise ReaderFailed('Prescription reading has reached its limit for now. Please try again later.')
+
+    with pytest.raises(ReaderFailed, match='limit'):
+        read_prescription(reader, b'photo', 'image/jpeg', passes=2, grace=0.1, deadline=2)
 
 
 def test_reader_stops_at_once_on_a_location_refusal():

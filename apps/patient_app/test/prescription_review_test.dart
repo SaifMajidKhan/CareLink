@@ -174,4 +174,41 @@ void main() {
     expect(find.text('Not recognised'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('nine medicines stay short: only one is open at a time', (tester) async {
+    final api = UiApi();
+    await openReview(tester, api, [
+      for (var i = 1; i <= 9; i++)
+        draftJson(id: 'draft-$i', name: 'Medicine $i', match: 'matched'),
+    ]);
+    // Only the first medicine shows its edit fields.
+    expect(find.byType(TextField), findsNWidgets(3));
+    expect(find.byKey(const ValueKey('draft-1-name')), findsOneWidget);
+    expect(find.byKey(const ValueKey('draft-2-name')), findsNothing);
+    // Ticking it closes it and opens the next one.
+    await tester.tap(find.byKey(const ValueKey('draft-1-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('draft-1-name')), findsNothing);
+    expect(find.byKey(const ValueKey('draft-2-name')), findsOneWidget);
+    expect(find.text('Add 1 medicine'), findsOneWidget);
+  });
+
+  testWidgets('clinic injections are listed apart and not added unless ticked', (tester) async {
+    final api = UiApi();
+    await openReview(tester, api, [
+      {
+        ...draftJson(id: 'draft-1', name: 'Bestrix', match: 'unknown', times: const []),
+        'injection': true,
+        'clinic': true,
+        'notes': ['Injection: usually given at a hospital or clinic.'],
+      },
+      draftJson(id: 'draft-2', name: 'Amlodipine'),
+    ]);
+    // The regular medicine comes first and is the one opened.
+    expect(find.byKey(const ValueKey('draft-2-name')), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Injections and one-time doses'), 200);
+    expect(find.text('Injections and one-time doses'), findsOneWidget);
+    expect(find.textContaining('2. Bestrix'), findsOneWidget);
+    expect(find.text('Confirm medicines to add them'), findsOneWidget);
+  });
 }

@@ -19,6 +19,8 @@ class PrescriptionDraft {
     required this.lineText,
     required this.confidence,
     required this.notes,
+    this.injection = false,
+    this.clinic = false,
   });
 
   factory PrescriptionDraft.fromJson(Map<String, dynamic> json) {
@@ -40,6 +42,8 @@ class PrescriptionDraft {
       lineText: '${json['line_text'] ?? ''}',
       confidence: (json['confidence'] as num?)?.toDouble() ?? 0,
       notes: strings(json['notes']),
+      injection: json['injection'] == true,
+      clinic: json['clinic'] == true,
     );
   }
 
@@ -58,6 +62,13 @@ class PrescriptionDraft {
   final String lineText;
   final double confidence;
   final List<String> notes;
+
+  /// Read as an injection ("Inj.").
+  final bool injection;
+
+  /// Usually given at a hospital or clinic (most injections, "stat" doses).
+  /// Shown separately and only added if the patient chooses.
+  final bool clinic;
 
   /// The patient has checked this medicine against the paper prescription.
   bool confirmed = false;
