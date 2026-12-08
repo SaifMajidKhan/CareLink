@@ -84,30 +84,30 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  DropdownButtonFormField<String>(
-                    initialValue: _condition,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Condition you manage',
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: '', child: Text('Not specified')),
-                      DropdownMenuItem(
-                        value: 'hypertension',
-                        child: Text('Hypertension'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'diabetes',
-                        child: Text('Diabetes'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'both',
-                        child: Text('Hypertension & diabetes'),
-                      ),
+                  Text(
+                    'Condition you manage',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final (value, label) in const [
+                        ('hypertension', 'Hypertension'),
+                        ('diabetes', 'Diabetes'),
+                        ('both', 'Both'),
+                        ('', 'Not specified'),
+                      ])
+                        ChoiceChip(
+                          key: ValueKey('condition-$value'),
+                          label: Text(label),
+                          selected: _condition == value,
+                          onSelected: _busy
+                              ? null
+                              : (_) => setState(() => _condition = value),
+                        ),
                     ],
-                    onChanged: _busy
-                        ? null
-                        : (value) => setState(() => _condition = value!),
                   ),
                 ],
               ),

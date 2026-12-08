@@ -21,6 +21,15 @@ class AppTheme {
       onSurface: ink,
     ),
     scaffoldBackgroundColor: background,
+    canvasColor: Colors.white,
+    focusColor: tealSoft,
+    chipTheme: ChipThemeData(
+      selectedColor: tealSoft,
+      checkmarkColor: tealDark,
+      side: const BorderSide(color: border),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: ink),
+    ),
     textTheme: const TextTheme(
       headlineLarge: TextStyle(
         fontSize: 32,

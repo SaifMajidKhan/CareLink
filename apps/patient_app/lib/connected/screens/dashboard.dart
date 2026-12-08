@@ -18,6 +18,7 @@ import 'care_identity_screen.dart';
 import 'edit_profile_screen.dart';
 import 'manage_schedules_screen.dart';
 import 'patient_settings_screen.dart';
+import 'delete_account_screen.dart';
 import '../views/today_view.dart';
 import '../views/history_view.dart';
 import '../views/profile_view.dart';
@@ -53,6 +54,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   int _tab = 0, _pendingCount = 0;
   late Map<String, dynamic> _profileData;
   bool _busy = false, _remindersEnabled = false;
+
+  /// The 30-day sign-in has expired: Today shows a "Sign in again" banner.
+  bool _signInExpired = false;
   String? _message, _updated;
   DateTime _historyDate = DateUtils.dateOnly(DateTime.now());
   Timer? _retry;
@@ -133,6 +137,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _busy = true);
     String? message;
+    var expired = false;
     final start = dayKey(DateTime.now().subtract(const Duration(days: 30)));
     final end = dayKey(DateTime.now().add(const Duration(days: 7)));
     try {
@@ -142,6 +147,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         '/patients/${store.userId}/doses?start=$start&end=$end',
       );
       await store.cache('doses', data);
+    } on ApiFailure catch (e) {
+      if (e.status == 401) {
+        expired = true; // Shown as a banner with a button, not as an error.
+      } else {
+        message = e.toString();
+      }
     } catch (e) {
       message = e.toString();
     }
@@ -180,6 +191,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           _pendingCount = pending.length;
           _updated = cached?['updated'];
           _message = message;
+          _signInExpired = expired;
         });
       }
     } catch (e) {
@@ -367,6 +379,28 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _renewSignIn() async {
+    await widget.onRenew(context);
+    if (mounted) await _refresh();
+  }
+
+  Future<void> _deleteAccount() async {
+    final deleted = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DeleteAccountScreen(api: store.api, pendingReports: _pendingCount),
+      ),
+    );
+    if (deleted != true) return;
+    try {
+      await reminders.cancelAll();
+      await store.clear();
+    } catch (_) {
+      // The account is already deleted on the server; finish signing out.
+    }
+    await widget.onLogout();
+  }
+
   Future<void> _conflict(Map<String, dynamic> dose) async {
     final yes = await showDialog<bool>(
       context: context,
@@ -505,6 +539,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         await widget.onRenew(context);
       case PatientSettingsAction.signOut:
         await _logout();
+      case PatientSettingsAction.deleteAccount:
+        await _deleteAccount();
       case null:
         break;
     }
@@ -623,6 +659,25 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(minHeight: 2),
+          if (_signInExpired)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: const CareNotice(
+                'Please sign in again to keep your records uploading. Nothing on this phone is lost.',
+                warning: true,
+                icon: Icons.lock_clock_outlined,
+              ),
+            ),
+          if (_signInExpired)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+              child: FilledButton.icon(
+                key: const ValueKey('sign-in-again'),
+                onPressed: _renewSignIn,
+                icon: const Icon(Icons.login_rounded),
+                label: const Text('Sign in again'),
+              ),
+            ),
           if (_message != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),

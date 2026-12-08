@@ -5,11 +5,12 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI, Depends, HTTPException, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, delete
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
-from .database import database, User, CaregiverProfile, SessionToken, Connection, Record, Audit
+from .database import (database, User, CaregiverProfile, SessionToken, Connection, Record, Audit,
+                       SocialIdentity, SocialFlow)
 from .schemas import (Registration, Credentials, Profile, CaregiverProfileUpdate, Schedule, StopSchedule,
                       DoseReport, Reading, RequestConnection, Decision, Note, AccountStatus, Assignment,
                       PrescriptionPhoto, ImportantFlag)
@@ -73,7 +74,7 @@ def create_app(url=None):
     def login_result(s, u):
         token = secrets.token_urlsafe(40)
         s.add(SessionToken(digest=digest(token), user_id=u.id,
-            expires=(datetime.now(timezone.utc) + timedelta(days=7)).isoformat()))
+            expires=(datetime.now(timezone.utc) + timedelta(days=int(os.getenv('SESSION_DAYS', '30')))).isoformat()))
         s.commit()
         return {'token': token, 'user': public(u)}
 
@@ -197,6 +198,42 @@ def create_app(url=None):
         connection_access(s, u, patient_id)
         if end < start or (end-start).days > 90: raise HTTPException(422, 'Choose at most 90 days')
         return build_doses(s, patient_id, start, end)
+
+    @app.delete('/schedules/{schedule_id}')
+    def delete_schedule(schedule_id: str, u=Depends(patient), s=Depends(db)):
+        """Remove a medicine added by mistake. Medicines with dose records are
+        stopped instead (end date), so the patient's history is never lost."""
+        row = s.get(Record, schedule_id)
+        if not row or row.owner != u.id or row.kind != 'schedule': raise HTTPException(404, 'Schedule not found')
+        used = s.scalar(select(Record.id).where(Record.owner == u.id, Record.kind == 'report',
+                                                Record.key.like(schedule_id + '|%')).limit(1))
+        if used: raise HTTPException(409, 'This medicine has dose records. Use Stop taking instead, so your history is kept.')
+        audit(s, u, 'schedule.delete', row.id, row.body)
+        s.delete(row); s.commit()
+        return {'deleted': schedule_id}
+
+    @app.post('/me/delete')
+    def delete_account(data: dict, u=Depends(user), s=Depends(db)):
+        """Permanently delete the account and everything stored for it.
+
+        Required by Google Play for apps that let people create accounts.
+        """
+        if (data or {}).get('confirm') != 'DELETE':
+            raise HTTPException(422, 'Type DELETE to confirm.')
+        links = s.scalars(select(Connection).where(or_(Connection.patient == u.id, Connection.caregiver == u.id))).all()
+        for link in links:
+            s.execute(delete(Record).where(Record.kind == 'note', Record.key.like(link.id + '|%')))
+            s.delete(link)
+        s.execute(delete(Record).where(Record.owner == u.id))
+        s.execute(delete(SessionToken).where(SessionToken.user_id == u.id))
+        s.execute(delete(SocialIdentity).where(SocialIdentity.user_id == u.id))
+        s.execute(delete(SocialFlow).where(SocialFlow.user_id == u.id))
+        s.execute(delete(Audit).where(Audit.actor == u.id))
+        profile = s.get(CaregiverProfile, u.id)
+        if profile: s.delete(profile)
+        s.delete(s.get(User, u.id))
+        s.commit()
+        return {'deleted': True}
 
     @app.post('/schedules/{schedule_id}/important')
     def mark_important(schedule_id: str, data: ImportantFlag, u=Depends(patient), s=Depends(db)):

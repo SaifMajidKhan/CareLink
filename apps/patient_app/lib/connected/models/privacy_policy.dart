@@ -43,7 +43,8 @@ const privacySections = <(String, List<String>)>[
     "Server data is stored in the United States.",
   ]),
   ("Keeping and deleting your information", [
-    "We keep your information while your account exists. You can ask us to delete your account and the health records stored on our servers, and we will do so. Health Connect data is never stored by us.",
+    "We keep your information while your account exists.",
+    "You can delete your account at any time in the app: Settings → Delete my account. This permanently removes your account, your health records and your care connections from our servers. You can also ask us to delete it using the contact below. Health Connect data is never stored by us.",
   ]),
   ("Children", [
     "CareLink is intended for adults. It is not directed at children under 13.",

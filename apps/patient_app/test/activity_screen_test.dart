@@ -155,6 +155,16 @@ void main() {
     expect(find.text('CareLink Privacy Policy'), findsOneWidget);
   });
 
+  testWidgets('tapping an earlier day shows that day\'s steps', (tester) async {
+    await open(tester, FakeHealthSource());
+    expect(find.text('4,200'), findsOneWidget);
+    expect(find.text('today'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('steps-day-5')));
+    await tester.pumpAndSettle();
+    expect(find.text('8,000'), findsOneWidget);
+    expect(find.text('Mon, 7 Dec'), findsOneWidget);
+  });
+
   testWidgets('declining permission keeps the connect button', (tester) async {
     final source = FakeHealthSource(connected: false, allow: false);
     await open(tester, source);

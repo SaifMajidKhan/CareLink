@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../data/account_store.dart';
 import '../data/api_client.dart';
+import '../../core/theme/app_theme.dart';
 import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_empty_state.dart';
 import '../widgets/care_notice.dart';
 import 'schedule_form.dart';
+
+enum _MedicineAction { important, endDate, stop, delete }
 
 class ManageSchedulesScreen extends StatefulWidget {
   const ManageSchedulesScreen({
@@ -139,6 +142,148 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
     if (mounted && _error == null) await _load();
   }
 
+  bool _active(dynamic row) =>
+      row['end'] == null ||
+      !DateTime.parse(row['end']).isBefore(DateUtils.dateOnly(DateTime.now()));
+
+  /// Actions in a bottom sheet, the way Instagram and Facebook show "⋯" menus.
+  Future<void> _actions(dynamic row) async {
+    final active = _active(row);
+    final important = row['important'] == true;
+    final action = await showModalBottomSheet<_MedicineAction>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                '${row['name']}',
+                style: Theme.of(sheet).textTheme.titleLarge,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            ListTile(
+              leading: Icon(important ? Icons.star_rounded : Icons.star_outline_rounded,
+                  color: const Color(0xFFD97706)),
+              title: Text(important ? 'Remove from important' : 'Mark as important'),
+              subtitle: const Text('Approved caregivers are alerted if a dose is not confirmed.'),
+              onTap: () => Navigator.pop(sheet, _MedicineAction.important),
+            ),
+            if (active) ...[
+              ListTile(
+                leading: const Icon(Icons.event_available_outlined),
+                title: const Text('Set an end date'),
+                onTap: () => Navigator.pop(sheet, _MedicineAction.endDate),
+              ),
+              ListTile(
+                key: const ValueKey('medicine-stop'),
+                leading: const Icon(Icons.stop_circle_outlined),
+                title: const Text('Stop taking from today'),
+                subtitle: const Text('Your dose history is kept.'),
+                onTap: () => Navigator.pop(sheet, _MedicineAction.stop),
+              ),
+            ],
+            const Divider(),
+            ListTile(
+              key: const ValueKey('medicine-delete'),
+              leading: const Icon(Icons.delete_outline_rounded, color: AppTheme.danger),
+              title: const Text('Delete medicine', style: TextStyle(color: AppTheme.danger)),
+              subtitle: const Text('Only for a medicine added by mistake.'),
+              onTap: () => Navigator.pop(sheet, _MedicineAction.delete),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case _MedicineAction.important:
+        await _setImportant(row, !important);
+      case _MedicineAction.endDate:
+        await _end(row);
+      case _MedicineAction.stop:
+        await _stopToday(row);
+      case _MedicineAction.delete:
+        await _delete(row);
+    }
+  }
+
+  Future<bool> _confirm(String title, String message, String action, {bool danger = false}) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+            FilledButton(
+              style: danger ? FilledButton.styleFrom(backgroundColor: AppTheme.danger) : null,
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
+  Future<void> _run(Future<void> Function() request, String done) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await request();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(done)));
+      }
+    } on ApiFailure catch (failure) {
+      if (mounted) setState(() => _error = failure.message);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (mounted) await _load();
+  }
+
+  Future<void> _stopToday(dynamic row) async {
+    if (!await _confirm(
+      'Stop ${row['name']}?',
+      'No more reminders after today. Your dose history is kept.',
+      'Stop taking',
+    )) {
+      return;
+    }
+    await _run(
+      () => widget.api.call('POST', '/schedules/${row['id']}/stop', {
+        'end': dayKey(DateTime.now()),
+      }),
+      '${row['name']} stopped. Your history is kept.',
+    );
+  }
+
+  Future<void> _delete(dynamic row) async {
+    if (!await _confirm(
+      'Delete ${row['name']}?',
+      'Use this only if it was added by mistake. If you have taken it, choose Stop taking instead so your history is kept.',
+      'Delete',
+      danger: true,
+    )) {
+      return;
+    }
+    await _run(
+      () => widget.api.call('DELETE', '/schedules/${row['id']}'),
+      '${row['name']} deleted.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -200,6 +345,12 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
                               : null,
                         ),
                       ),
+                      IconButton(
+                        key: ValueKey('more-${row['id']}'),
+                        tooltip: 'More options',
+                        onPressed: _busy ? null : () => _actions(row),
+                        icon: const Icon(Icons.more_vert_rounded),
+                      ),
                     ],
                   ),
                   if (row['important'] == true)
@@ -219,23 +370,15 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Text(
-                    CareFormat.zone(row['timezone']),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                  if (row['timezone'] != 'Asia/Karachi')
+                    Text(
+                      CareFormat.zone(row['timezone']),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   Text(
                     'From ${CareFormat.date(DateTime.parse(row['start']), year: true)}${row['end'] == null ? ' · Ongoing' : ' to ${CareFormat.date(DateTime.parse(row['end']), year: true)}'}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  if (row['end'] == null ||
-                      !DateTime.parse(row['end'])
-                          .isBefore(DateUtils.dateOnly(DateTime.now()))) ...[
-                    const SizedBox(height: 16),
-                    OutlinedButton(
-                      onPressed: _busy ? null : () => _end(row),
-                      child: const Text('Set an end date'),
-                    ),
-                  ],
                 ],
               ),
             ),

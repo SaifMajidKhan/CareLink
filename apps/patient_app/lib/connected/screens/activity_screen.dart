@@ -34,6 +34,9 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
   HealthSummary? _summary;
   bool _busy = false;
   String? _stepsProblem;
+
+  /// The day whose steps are shown in the big number (null = today).
+  int? _selectedDay;
   HealthGuide _guide = otherGuide;
 
   DateTime get _now => widget.today ?? DateTime.now();
@@ -87,6 +90,7 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
         _stepsProblem = _explain(error);
       }
       final samples = await widget.source.samples(days.first, now);
+      _selectedDay = null;
       _summary = HealthSummary(
         steps: [for (var i = 0; i < days.length; i++) DailySteps(days[i], counts[i])],
         samples: samples,
@@ -206,6 +210,7 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
 
   List<Widget> _connected(BuildContext context, HealthSummary summary) {
     final text = Theme.of(context).textTheme;
+    final selected = _selectedDay ?? (summary.steps.length - 1).clamp(0, 6);
     return [
       if (summary.sources.isNotEmpty)
         Padding(
@@ -239,16 +244,26 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
             ),
             const SizedBox(height: 8),
             Text(
-              formatCount(summary.todaySteps),
+              formatCount(summary.steps.isEmpty ? 0 : summary.steps[selected].steps),
               key: const ValueKey('steps-today'),
               style: text.displaySmall?.copyWith(
                 color: AppTheme.tealDark,
                 fontWeight: FontWeight.w700,
               ),
             ),
-            Text('today', style: text.bodyMedium),
+            Text(
+              summary.steps.isEmpty || selected == summary.steps.length - 1
+                  ? 'today'
+                  : CareFormat.longDate(summary.steps[selected].date),
+              style: text.bodyMedium,
+            ),
             const SizedBox(height: 14),
-            _StepsChart(days: summary.steps),
+            _StepsChart(
+              days: summary.steps,
+              selected: selected,
+              onSelect: (index) => setState(() => _selectedDay = index),
+            ),
+            Text('Tap a day to see its steps.', style: text.bodySmall),
             const SizedBox(height: 10),
             Text(
               summary.averageSteps == null
@@ -378,24 +393,31 @@ class _PolicyLink extends StatelessWidget {
 }
 
 class _StepsChart extends StatelessWidget {
-  const _StepsChart({required this.days});
+  const _StepsChart({required this.days, required this.selected, required this.onSelect});
   final List<DailySteps> days;
+  final int selected;
+  final ValueChanged<int> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final most = days.fold<int>(0, (m, d) => math.max(m, d.steps));
     final style = Theme.of(context).textTheme.bodySmall;
-    return Semantics(
-      container: true,
-      label: [for (final d in days) '${CareFormat.weekday(d.date)}: ${d.steps} steps'].join(', '),
-      child: ExcludeSemantics(
-        child: SizedBox(
-          height: 130,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final day in days)
-                Expanded(
+    return SizedBox(
+      height: 130,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, day) in days.indexed)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: index == selected,
+                label: '${CareFormat.weekday(day.date)}: ${day.steps} steps',
+                excludeSemantics: true,
+                child: InkWell(
+                  key: ValueKey('steps-day-$index'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => onSelect(index),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 5),
                     child: Column(
@@ -409,7 +431,11 @@ class _StepsChart extends StatelessWidget {
                                     ? 2
                                     : math.max(4.0, box.maxHeight * day.steps / most),
                                 decoration: BoxDecoration(
-                                  color: day.steps == 0 ? AppTheme.border : ReportColors.taken,
+                                  color: day.steps == 0
+                                      ? AppTheme.border
+                                      : index == selected
+                                      ? ReportColors.taken
+                                      : const Color(0xFF99D5CF),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                               ),
@@ -421,16 +447,21 @@ class _StepsChart extends StatelessWidget {
                           height: 18,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
-                            child: Text(CareFormat.weekday(day.date), style: style),
+                            child: Text(
+                              CareFormat.weekday(day.date),
+                              style: index == selected
+                                  ? style?.copyWith(fontWeight: FontWeight.w700, color: AppTheme.tealDark)
+                                  : style,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-            ],
-          ),
-        ),
+              ),
+            ),
+        ],
       ),
     );
   }

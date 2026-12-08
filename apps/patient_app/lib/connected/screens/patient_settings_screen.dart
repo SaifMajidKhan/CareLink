@@ -5,7 +5,7 @@ import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import 'privacy_policy_screen.dart';
 
-enum PatientSettingsAction { reminders, remindersOff, reconnect, signOut }
+enum PatientSettingsAction { reminders, remindersOff, reconnect, signOut, deleteAccount }
 
 class PatientSettingsScreen extends StatelessWidget {
   const PatientSettingsScreen({
@@ -55,15 +55,6 @@ class PatientSettingsScreen extends StatelessWidget {
               ],
               CareActionRow(
                 compact: true,
-                icon: Icons.lock_reset_rounded,
-                title: 'Reconnect account',
-                subtitle: 'Sign in again to the same account.',
-                onTap: () =>
-                    Navigator.pop(context, PatientSettingsAction.reconnect),
-              ),
-              const Divider(),
-              CareActionRow(
-                compact: true,
                 icon: Icons.privacy_tip_outlined,
                 title: 'Privacy policy',
                 subtitle: 'What CareLink collects and how it is used.',
@@ -80,6 +71,16 @@ class PatientSettingsScreen extends StatelessWidget {
                 danger: true,
                 onTap: () =>
                     Navigator.pop(context, PatientSettingsAction.signOut),
+              ),
+              const Divider(),
+              CareActionRow(
+                compact: true,
+                icon: Icons.delete_forever_outlined,
+                title: 'Delete my account',
+                subtitle: 'Permanently remove your account and records.',
+                danger: true,
+                onTap: () =>
+                    Navigator.pop(context, PatientSettingsAction.deleteAccount),
               ),
             ],
           ),
