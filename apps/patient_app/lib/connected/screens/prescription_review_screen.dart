@@ -467,7 +467,7 @@ class _DraftCard extends StatelessWidget {
       'Add at least one daily time.' => 'needs a time',
       _ => 'needs the dose',
     };
-    return [...parts, if (missing != null) missing].join(' · ');
+    return [...parts, ?missing].join(' · ');
   }
 
   @override
