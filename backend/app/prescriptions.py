@@ -14,7 +14,8 @@ import json
 import logging
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from difflib import SequenceMatcher
 from typing import Callable
 
@@ -313,17 +314,20 @@ def gemini_reader(api_key: str | None = None, model: str | None = None,
         ]
         for name in models:
             for label, config in _request_configs():
+                call_started = time.monotonic()
                 try:
                     response = send(
                         f'https://generativelanguage.googleapis.com/v1beta/models/{name}:generateContent',
                         headers={'x-goog-api-key': key, 'Content-Type': 'application/json'},
                         json={'contents': [{'role': 'user', 'parts': parts}], 'generationConfig': config},
-                        timeout=60,
+                        timeout=httpx.Timeout(40.0, connect=10.0),
                     )
                 except httpx.HTTPError as error:
                     log.warning('Gemini request failed: %s', type(error).__name__)
                     raise ReaderFailed('The reading service could not be reached. Please try again.') from error
                 if response.status_code == 200:
+                    log.warning('Gemini answered in %.1f s (model=%s config=%s)',
+                                time.monotonic() - call_started, name, label)
                     return _parse(response)
                 detail = _google_error(response)
                 log.warning('Gemini %s with model=%s config=%s: %s', response.status_code, name, label, detail)
@@ -428,25 +432,59 @@ def build_drafts(first: dict, second: dict | None = None) -> dict:
     return {'items': drafts, 'warnings': warnings}
 
 
-def read_prescription(reader: Callable[[bytes, str], dict], image: bytes, mime: str, passes: int = 2) -> dict:
-    """Read the photo once or twice (in parallel) and build drafts."""
+def read_prescription(reader: Callable[[bytes, str], dict], image: bytes, mime: str, passes: int = 2,
+                      grace: float = 6.0, deadline: float = 45.0) -> dict:
+    """Read the photo once or twice (in parallel) and build drafts.
+
+    Two readings let us flag names they disagree on, but the patient should not
+    wait for a slow one: once the first reading arrives, the second gets only
+    `grace` more seconds. Nothing is returned after `deadline` seconds.
+    """
+    started = time.monotonic()
     if passes <= 1:
         result = build_drafts(reader(image, mime))
         result['passes'] = 1
+        _log_time(started, 1)
         return result
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
         futures = [pool.submit(reader, image, mime) for _ in range(2)]
-        outcomes = []
-        for future in futures:
-            try:
-                outcomes.append(future.result())
-            except ReaderUnavailable:
-                raise
-            except ReaderFailed:
-                outcomes.append(None)
-    readings = [r for r in outcomes if r is not None]
+        readings: list[dict] = []
+        pending = set(futures)
+        end_at = started + deadline
+        while pending:
+            wait_for = end_at - time.monotonic()
+            if readings:
+                wait_for = min(wait_for, grace)
+            if wait_for <= 0:
+                break
+            done, pending = wait(pending, timeout=wait_for, return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for future in done:
+                try:
+                    readings.append(future.result())
+                except ReaderUnavailable:
+                    raise
+                except ReaderFailed:
+                    pass
+            if readings and pending:
+                end_at = min(end_at, time.monotonic() + grace)
+    finally:
+        # Do not wait for a slow reading; it finishes (or times out) on its own.
+        pool.shutdown(wait=False, cancel_futures=True)
     if not readings:
+        if time.monotonic() - started >= deadline - 0.05:
+            raise ReaderFailed('Reading the photo took too long. Please try again.')
         raise ReaderFailed('The photo could not be read. Please try again.')
     result = build_drafts(readings[0], readings[1] if len(readings) > 1 else None)
     result['passes'] = len(readings)
+    if len(readings) == 1:
+        result['warnings'].append('Only one reading of the photo was used, so names could not be '
+                                  'double-checked. Check each medicine carefully.')
+    _log_time(started, len(readings))
     return result
+
+
+def _log_time(started: float, readings: int) -> None:
+    log.warning('Prescription read in %.1f s using %d reading(s)', time.monotonic() - started, readings)

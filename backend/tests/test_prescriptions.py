@@ -1,5 +1,7 @@
 import base64
 
+import pytest
+
 from app.prescriptions import (build_drafts, match_drug, parse_duration_days,
                                parse_frequency, read_prescription, ReaderFailed)
 from test_workflow import register, setup
@@ -113,6 +115,40 @@ def test_one_failed_pass_still_returns_the_other():
 
     result = read_prescription(flaky, b'photo', 'image/jpeg', passes=2)
     assert result['passes'] == 1 and result['items'][0]['generic'] == 'Losartan'
+
+
+def test_a_slow_second_reading_does_not_hold_up_the_answer():
+    import threading, time
+    release = threading.Event()
+    calls = []
+
+    def reader(image, mime):
+        calls.append(1)
+        if len(calls) == 2:
+            release.wait(5)          # This pass hangs.
+            return reading(medicine('Losartan'))
+        return reading(medicine('Losartan'))
+
+    started = time.monotonic()
+    result = read_prescription(reader, b'photo', 'image/jpeg', passes=2, grace=0.2, deadline=3)
+    elapsed = time.monotonic() - started
+    release.set()
+    assert elapsed < 1.5
+    assert result['passes'] == 1 and result['items'][0]['generic'] == 'Losartan'
+    assert any('one reading' in w for w in result['warnings'])
+
+
+def test_no_reading_within_the_deadline_fails_clearly():
+    import threading
+    release = threading.Event()
+
+    def stuck(image, mime):
+        release.wait(5)
+        return reading()
+
+    with pytest.raises(ReaderFailed, match='took too long'):
+        read_prescription(stuck, b'photo', 'image/jpeg', passes=2, grace=0.1, deadline=0.3)
+    release.set()
 
 
 # ---- Endpoint -------------------------------------------------------------
