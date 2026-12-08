@@ -1,6 +1,13 @@
+
 from pwdlib import PasswordHash
 
 password_hasher = PasswordHash.recommended()
+
+MAX_PASSWORD_LENGTH = 128
+
+DUMMY_PASSWORD_HASH = password_hasher.hash(
+    "CareLink-Dummy-Verification-Only"
+)
 
 
 def hash_password(password: str) -> str:
@@ -16,4 +23,14 @@ def verify_password(
     return password_hasher.verify(
         plain_password,
         hashed_password,
+    )
+
+
+def perform_dummy_password_verification(
+    password: str,
+) -> None:
+    """Perform password verification without a real account."""
+    password_hasher.verify(
+        password,
+        DUMMY_PASSWORD_HASH,
     )
