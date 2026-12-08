@@ -69,3 +69,17 @@ The API is hosted at https://carelink-api-orjq.onrender.com with Neon PostgreSQL
 `app/social_auth.py` adds provider availability, browser authorization, verified provider callbacks and a one-time PKCE-bound handoff to the Android app. Email authentication keeps working when these optional providers are not configured. No email-based automatic account linking is performed.
 
 Set `PUBLIC_API_URL` and the relevant Google/Meta credentials privately in Render. Meta also needs an explicitly selected supported `FACEBOOK_GRAPH_VERSION`. See [account setup and verification](../Docs/implementation/account-and-social-sign-in.md) for the exact callbacks, environment-variable names and limits. Provider activation and real-account walkthroughs remain pending developer-app configuration.
+
+## Prescription photo reading
+
+`POST /prescriptions/extract` (patients only) reads a prescription photo into **editable drafts**. It never creates a schedule and never stores the photo; the app shows every draft to the patient, who confirms each medicine before it is added.
+
+How a photo is read (`app/prescriptions.py`):
+
+1. A vision model (Gemini, `GEMINI_MODEL`, default `gemini-3.6-flash`) is asked to copy each medicine line exactly, return JSON, and write "unreadable" instead of guessing. Temperature is 0.
+2. The photo is read twice in parallel (`PRESCRIPTION_PASSES=2`). A name that differs between the two readings is marked **Check this**.
+3. Names are compared with a drug list (fuzzy matching, so "Amlodipin" → Amlodipine; brands such as Glucophage → Metformin). The starter list covers hypertension, diabetes and common co-prescribed medicines; extend it with the DRAP registered-drug export for production.
+4. Dose times come from plain rules, not the model: `1+0+1` → 08:00 and 20:00, `BD`, `TDS`, `QID`, `HS`, `OD`. "SOS"/"as needed" gets no times.
+5. Low model confidence, unknown names and unreadable frequencies are flagged for the patient.
+
+Set `GEMINI_API_KEY` privately in Render (or an ignored local env file). Without it the endpoint answers 503 and the app explains that scanning is not set up. Use fictional prescriptions while on the free tier.

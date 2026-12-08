@@ -1,0 +1,349 @@
+"""Prescription photo -> editable medicine drafts.
+
+Safety rules for this module:
+* Nothing here creates or changes a medication schedule. The app shows every
+  draft to the patient, who must confirm each medicine before it is saved.
+* The vision model is asked to copy what is written and to say "unreadable"
+  instead of guessing. Names are then checked against a drug list, and dose
+  times are worked out by plain rules (not by the model) so they are testable.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
+from typing import Callable
+
+import httpx
+
+# --------------------------------------------------------------------------
+# Drug list
+# --------------------------------------------------------------------------
+# Starter list focused on hypertension and diabetes plus medicines that often
+# appear on the same prescription. For production, replace or extend it with
+# the DRAP registered-drug export (https://eapp.dra.gov.pk/WebProductIndex.php).
+FORMULARY: list[dict] = [
+    # Blood pressure
+    {'generic': 'Amlodipine', 'brands': ['Norvasc']},
+    {'generic': 'Nifedipine', 'brands': []},
+    {'generic': 'Diltiazem', 'brands': []},
+    {'generic': 'Verapamil', 'brands': []},
+    {'generic': 'Losartan', 'brands': ['Cozaar']},
+    {'generic': 'Valsartan', 'brands': ['Diovan']},
+    {'generic': 'Telmisartan', 'brands': ['Micardis']},
+    {'generic': 'Irbesartan', 'brands': []},
+    {'generic': 'Olmesartan', 'brands': []},
+    {'generic': 'Candesartan', 'brands': []},
+    {'generic': 'Lisinopril', 'brands': []},
+    {'generic': 'Enalapril', 'brands': []},
+    {'generic': 'Captopril', 'brands': []},
+    {'generic': 'Ramipril', 'brands': []},
+    {'generic': 'Perindopril', 'brands': []},
+    {'generic': 'Bisoprolol', 'brands': ['Concor']},
+    {'generic': 'Atenolol', 'brands': ['Tenormin']},
+    {'generic': 'Metoprolol', 'brands': []},
+    {'generic': 'Propranolol', 'brands': []},
+    {'generic': 'Carvedilol', 'brands': []},
+    {'generic': 'Nebivolol', 'brands': []},
+    {'generic': 'Hydrochlorothiazide', 'brands': []},
+    {'generic': 'Chlorthalidone', 'brands': []},
+    {'generic': 'Indapamide', 'brands': []},
+    {'generic': 'Furosemide', 'brands': ['Lasix']},
+    {'generic': 'Spironolactone', 'brands': ['Aldactone']},
+    {'generic': 'Hydralazine', 'brands': []},
+    {'generic': 'Methyldopa', 'brands': []},
+    {'generic': 'Clonidine', 'brands': []},
+    # Diabetes
+    {'generic': 'Metformin', 'brands': ['Glucophage']},
+    {'generic': 'Glimepiride', 'brands': ['Amaryl']},
+    {'generic': 'Gliclazide', 'brands': ['Diamicron']},
+    {'generic': 'Glibenclamide', 'brands': []},
+    {'generic': 'Sitagliptin', 'brands': ['Januvia']},
+    {'generic': 'Vildagliptin', 'brands': ['Galvus']},
+    {'generic': 'Linagliptin', 'brands': []},
+    {'generic': 'Empagliflozin', 'brands': ['Jardiance']},
+    {'generic': 'Dapagliflozin', 'brands': ['Forxiga']},
+    {'generic': 'Pioglitazone', 'brands': []},
+    {'generic': 'Acarbose', 'brands': []},
+    {'generic': 'Insulin glargine', 'brands': ['Lantus']},
+    {'generic': 'Insulin aspart', 'brands': ['NovoRapid']},
+    # Often prescribed alongside
+    {'generic': 'Atorvastatin', 'brands': ['Lipitor']},
+    {'generic': 'Rosuvastatin', 'brands': ['Crestor']},
+    {'generic': 'Simvastatin', 'brands': []},
+    {'generic': 'Aspirin', 'brands': ['Disprin']},
+    {'generic': 'Clopidogrel', 'brands': ['Plavix']},
+    {'generic': 'Omeprazole', 'brands': ['Risek']},
+    {'generic': 'Esomeprazole', 'brands': ['Nexium']},
+    {'generic': 'Pantoprazole', 'brands': []},
+    {'generic': 'Paracetamol', 'brands': ['Panadol']},
+    {'generic': 'Ibuprofen', 'brands': ['Brufen']},
+    {'generic': 'Amoxicillin', 'brands': []},
+    {'generic': 'Co-amoxiclav', 'brands': ['Augmentin']},
+    {'generic': 'Azithromycin', 'brands': []},
+    {'generic': 'Ciprofloxacin', 'brands': []},
+    {'generic': 'Cetirizine', 'brands': []},
+    {'generic': 'Loratadine', 'brands': []},
+]
+
+_PREFIX = re.compile(r'^(tab|tabs|tablet|cap|caps|capsule|syp|syrup|susp|inj|injection|drops?)\.?\s+', re.I)
+_STRENGTH = re.compile(r'\b\d+(\.\d+)?\s*(mg|mcg|g|ml|iu|units?|%)\b.*$', re.I)
+
+
+def clean_name(text: str) -> str:
+    """'Tab. Amlodipin 5mg' -> 'amlodipin'."""
+    value = _PREFIX.sub('', (text or '').strip())
+    value = _STRENGTH.sub('', value)
+    return re.sub(r'[^a-z\- ]', '', value.lower()).strip()
+
+
+def match_drug(read_name: str) -> dict:
+    """Compare a read name with the drug list.
+
+    Returns status 'matched' (confident), 'check' (close; patient should pick)
+    or 'unknown' (not on the list; patient must type or confirm it).
+    """
+    name = clean_name(read_name)
+    if not name or name == 'unreadable':
+        return {'status': 'unknown', 'generic': None, 'display': None, 'score': 0.0, 'suggestions': []}
+    scored = []
+    for entry in FORMULARY:
+        for candidate in [entry['generic'], *entry['brands']]:
+            score = SequenceMatcher(None, name, candidate.lower()).ratio()
+            scored.append((score, candidate, entry['generic']))
+    scored.sort(key=lambda row: row[0], reverse=True)
+    best_score, best_name, generic = scored[0]
+    suggestions = []
+    for score, candidate, gen in scored:
+        label = candidate if candidate == gen else f'{candidate} ({gen})'
+        if score >= 0.6 and label not in suggestions:
+            suggestions.append(label)
+        if len(suggestions) == 3:
+            break
+    display = best_name if best_name == generic else f'{best_name} ({generic})'
+    if best_score >= 0.9:
+        status = 'matched'
+    elif best_score >= 0.72:
+        status = 'check'
+    else:
+        return {'status': 'unknown', 'generic': None, 'display': None,
+                'score': round(best_score, 2), 'suggestions': suggestions}
+    return {'status': status, 'generic': generic, 'display': display,
+            'score': round(best_score, 2), 'suggestions': suggestions}
+
+
+# --------------------------------------------------------------------------
+# Frequency and duration rules
+# --------------------------------------------------------------------------
+_SLOTS = {3: ['08:00', '14:00', '20:00'], 4: ['08:00', '13:00', '18:00', '22:00']}
+_WORDS = [
+    (r'\b(sos|prn|as needed|when needed|if needed)\b', 'as_needed', []),
+    (r'\b(qid|qds|four times)\b', 'four times a day', ['08:00', '12:00', '16:00', '20:00']),
+    (r'\b(tds|tid|thrice|three times)\b', 'three times a day', ['08:00', '14:00', '20:00']),
+    (r'\b(bd|bid|twice|two times)\b', 'twice a day', ['08:00', '20:00']),
+    (r'\b(hs|at night|bed ?time|night)\b', 'at night', ['22:00']),
+    (r'\b(od|once|daily|morning|qam)\b', 'once a day', ['08:00']),
+]
+
+
+def parse_frequency(text: str) -> dict:
+    """Turn '1+0+1', 'BD', 'TDS', 'HS' into suggested daily times.
+
+    The times are suggestions only; the patient confirms or changes them.
+    """
+    raw = (text or '').strip()
+    lowered = raw.lower()
+    pattern = re.search(r'(\d|½|1/2)\s*[+\-x×]\s*(\d|½|1/2)\s*[+\-x×]\s*(\d|½|1/2)(?:\s*[+\-x×]\s*(\d|½|1/2))?', lowered)
+    if pattern:
+        parts = [p for p in pattern.groups() if p is not None]
+        slots = _SLOTS[len(parts)]
+        times = [slot for part, slot in zip(parts, slots) if part not in ('0',)]
+        return {'times': times, 'label': '+'.join(parts), 'as_needed': False, 'needs_check': not times}
+    for regex, label, times in _WORDS:
+        if re.search(regex, lowered):
+            return {'times': list(times), 'label': label,
+                    'as_needed': label == 'as_needed', 'needs_check': label == 'as_needed'}
+    return {'times': [], 'label': raw or None, 'as_needed': False, 'needs_check': True}
+
+
+def parse_duration_days(text: str) -> int | None:
+    match = re.search(r'(\d+)\s*(day|d\b|week|wk|month|mon)', (text or '').lower())
+    if not match:
+        return None
+    count, unit = int(match.group(1)), match.group(2)
+    return count * (7 if unit.startswith('w') else 30 if unit.startswith('mon') else 1)
+
+
+# --------------------------------------------------------------------------
+# Vision model
+# --------------------------------------------------------------------------
+PROMPT = """You are reading a photo of a doctor's prescription from Pakistan for a patient app.
+Copy exactly what is written for each medicine. Do NOT guess, correct, or add medicines.
+If a word is not clearly legible, write "unreadable" for that field and give low confidence.
+Common notation: Tab./Cap./Syp./Inj. prefixes; OD, BD, TDS, QID, HS, SOS; the
+"1+0+1" style means morning + afternoon + night; durations like "x 5 days" or "1/12" (one month).
+Ignore patient names, phone numbers, doctor details, diagnoses and notes that are not medicines.
+Return JSON only."""
+
+SCHEMA = {
+    'type': 'object',
+    'properties': {
+        'is_prescription': {'type': 'boolean'},
+        'medicines': {
+            'type': 'array',
+            'items': {
+                'type': 'object',
+                'properties': {
+                    'name': {'type': 'string', 'description': 'Medicine name as written, or "unreadable"'},
+                    'strength': {'type': 'string', 'description': 'For example 5 mg, 500 mg; empty if not written'},
+                    'form': {'type': 'string', 'description': 'tablet, capsule, syrup, injection or empty'},
+                    'frequency': {'type': 'string', 'description': 'Exactly as written, e.g. 1+0+1, BD, TDS, HS'},
+                    'duration': {'type': 'string', 'description': 'Exactly as written, e.g. x 5 days; empty if absent'},
+                    'instructions': {'type': 'string', 'description': 'e.g. after meal, before breakfast; empty if absent'},
+                    'line_text': {'type': 'string', 'description': 'The whole line as written'},
+                    'confidence': {'type': 'number', 'description': '0 to 1: how clearly the name was legible'},
+                },
+                'required': ['name', 'frequency', 'confidence'],
+            },
+        },
+    },
+    'required': ['is_prescription', 'medicines'],
+}
+
+
+class ReaderUnavailable(Exception):
+    """The server has no vision-model key configured."""
+
+
+class ReaderFailed(Exception):
+    """The vision model could not read the image."""
+
+
+def gemini_reader(api_key: str | None = None, model: str | None = None) -> Callable[[bytes, str], dict]:
+    key = api_key or os.getenv('GEMINI_API_KEY', '').strip()
+    name = model or os.getenv('GEMINI_MODEL', 'gemini-3.6-flash').strip()
+
+    def read(image: bytes, mime: str) -> dict:
+        if not key:
+            raise ReaderUnavailable()
+        body = {
+            'contents': [{'role': 'user', 'parts': [
+                {'text': PROMPT},
+                {'inline_data': {'mime_type': mime, 'data': base64.b64encode(image).decode()}},
+            ]}],
+            'generationConfig': {
+                'temperature': 0,
+                'responseMimeType': 'application/json',
+                'responseJsonSchema': SCHEMA,
+            },
+        }
+        try:
+            response = httpx.post(
+                f'https://generativelanguage.googleapis.com/v1beta/models/{name}:generateContent',
+                headers={'x-goog-api-key': key, 'Content-Type': 'application/json'},
+                json=body, timeout=60,
+            )
+        except httpx.HTTPError as error:
+            raise ReaderFailed('The reading service could not be reached.') from error
+        if response.status_code != 200:
+            raise ReaderFailed(f'The reading service returned {response.status_code}.')
+        try:
+            parts = response.json()['candidates'][0]['content']['parts']
+            text = ''.join(part.get('text', '') for part in parts)
+            text = re.sub(r'^```(json)?|```$', '', text.strip()).strip()
+            return json.loads(text)
+        except (KeyError, IndexError, ValueError) as error:
+            raise ReaderFailed('The reading service returned an unexpected answer.') from error
+
+    return read
+
+
+# --------------------------------------------------------------------------
+# Draft building
+# --------------------------------------------------------------------------
+def _key(item: dict) -> str:
+    return clean_name(item.get('name', ''))
+
+
+def build_drafts(first: dict, second: dict | None = None) -> dict:
+    """Combine one or two readings into reviewable drafts.
+
+    When two readings are available, any medicine whose name differs between
+    them is marked for checking, because disagreement signals uncertainty.
+    """
+    medicines = first.get('medicines') or []
+    others = (second or {}).get('medicines') or []
+    drafts, warnings = [], []
+    if first.get('is_prescription') is False:
+        warnings.append('This photo may not be a prescription. Check the medicines carefully.')
+    for index, item in enumerate(medicines):
+        read_name = (item.get('name') or '').strip()
+        match = match_drug(read_name)
+        frequency = parse_frequency(item.get('frequency', ''))
+        confidence = float(item.get('confidence') or 0)
+        notes = []
+        status = match['status']
+        if second is not None:
+            names = {_key(other) for other in others}
+            if _key(item) not in names and not any(
+                SequenceMatcher(None, _key(item), n).ratio() >= 0.9 for n in names
+            ):
+                notes.append('Two readings of the photo disagreed on this name.')
+                status = 'check' if status == 'matched' else status
+        if confidence < 0.6 and status == 'matched':
+            status = 'check'
+            notes.append('The handwriting was not clear.')
+        if frequency['as_needed']:
+            notes.append('Marked "as needed". CareLink reminders need fixed times, so add times only if your doctor gave them.')
+        elif frequency['needs_check']:
+            notes.append('How often to take it could not be read. Enter the times yourself.')
+        drafts.append({
+            'id': f'draft-{index + 1}',
+            'read_name': read_name or 'unreadable',
+            'name': match['display'] or ('' if read_name.lower() == 'unreadable' else read_name),
+            'generic': match['generic'],
+            'match': status,
+            'match_score': match['score'],
+            'suggestions': match['suggestions'],
+            'strength': (item.get('strength') or '').strip(),
+            'form': (item.get('form') or '').strip(),
+            'frequency_text': (item.get('frequency') or '').strip(),
+            'times': frequency['times'],
+            'as_needed': frequency['as_needed'],
+            'duration_text': (item.get('duration') or '').strip(),
+            'duration_days': parse_duration_days(item.get('duration', '')),
+            'instructions': (item.get('instructions') or '').strip(),
+            'line_text': (item.get('line_text') or '').strip(),
+            'confidence': round(confidence, 2),
+            'notes': notes,
+        })
+    if not drafts:
+        warnings.append('No medicines could be read. Try a clearer, well-lit photo, or add medicines by hand.')
+    return {'items': drafts, 'warnings': warnings}
+
+
+def read_prescription(reader: Callable[[bytes, str], dict], image: bytes, mime: str, passes: int = 2) -> dict:
+    """Read the photo once or twice (in parallel) and build drafts."""
+    if passes <= 1:
+        result = build_drafts(reader(image, mime))
+        result['passes'] = 1
+        return result
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(reader, image, mime) for _ in range(2)]
+        outcomes = []
+        for future in futures:
+            try:
+                outcomes.append(future.result())
+            except ReaderUnavailable:
+                raise
+            except ReaderFailed:
+                outcomes.append(None)
+    readings = [r for r in outcomes if r is not None]
+    if not readings:
+        raise ReaderFailed('The photo could not be read. Please try again.')
+    result = build_drafts(readings[0], readings[1] if len(readings) > 1 else None)
+    result['passes'] = len(readings)
+    return result

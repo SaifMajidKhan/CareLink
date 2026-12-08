@@ -121,3 +121,8 @@ class AccountStatus(BaseModel):
 class Assignment(BaseModel):
     patient_id: str
     coordinator_id: str
+
+class PrescriptionPhoto(BaseModel):
+    """A prescription photo sent for reading. The photo is not stored."""
+    image_base64: str = Field(min_length=100, max_length=12_000_000)
+    mime_type: Literal['image/jpeg', 'image/png', 'image/webp'] = 'image/jpeg'

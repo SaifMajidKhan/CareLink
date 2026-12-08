@@ -14,6 +14,7 @@ class TodayView extends StatelessWidget {
     required this.doseBuilder,
     required this.onDoseDetails,
     required this.onAdd,
+    this.onScan,
     this.updated,
     this.pending = 0,
     this.busy = false,
@@ -26,6 +27,9 @@ class TodayView extends StatelessWidget {
   final Widget Function(Map<String, dynamic>) doseBuilder;
   final ValueChanged<Map<String, dynamic>> onDoseDetails;
   final VoidCallback onAdd;
+
+  /// Opens the prescription scanner. Hidden when null.
+  final VoidCallback? onScan;
   final String? updated;
   final int pending;
   final bool busy, unavailable;
@@ -100,6 +104,14 @@ class TodayView extends StatelessWidget {
                           : 'Add your first medicine',
                     ),
                   ),
+                  if (!unavailable && onScan != null) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: onScan,
+                      icon: const Icon(Icons.document_scanner_outlined),
+                      label: const Text('Scan a prescription'),
+                    ),
+                  ],
                 ],
               ],
             ),
@@ -136,10 +148,26 @@ class TodayView extends StatelessWidget {
               ),
             ),
           const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: onAdd,
-            icon: const Icon(Icons.add),
-            label: const Text('Add medicine'),
+          Row(
+            children: [
+              if (onScan != null) ...[
+                Expanded(
+                  child: _QuickAction(
+                    icon: Icons.document_scanner_outlined,
+                    label: 'Scan prescription',
+                    onTap: onScan!,
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: _QuickAction(
+                  icon: Icons.add_rounded,
+                  label: 'Add medicine',
+                  onTap: onAdd,
+                ),
+              ),
+            ],
           ),
         ],
         const SizedBox(height: 10),
@@ -168,6 +196,46 @@ class _AllRecordedCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: CareCard(
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: scheme.primary, size: 28),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: scheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

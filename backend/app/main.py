@@ -1,5 +1,5 @@
 """CareLink teaching MVP API. No treatment decisions or clinical ML claims."""
-import json, os, secrets, uuid
+import base64, json, os, secrets, uuid
 from datetime import datetime, timezone, timedelta, date
 from zoneinfo import ZoneInfo
 from fastapi import FastAPI, Depends, HTTPException, Header, Request
@@ -10,7 +10,9 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from .database import database, User, CaregiverProfile, SessionToken, Connection, Record, Audit
 from .schemas import (Registration, Credentials, Profile, CaregiverProfileUpdate, Schedule, StopSchedule,
-                      DoseReport, Reading, RequestConnection, Decision, Note, AccountStatus, Assignment)
+                      DoseReport, Reading, RequestConnection, Decision, Note, AccountStatus, Assignment,
+                      PrescriptionPhoto)
+from .prescriptions import gemini_reader, read_prescription, ReaderUnavailable, ReaderFailed
 from .security import password_hash, verify_password, digest, RateLimit
 from .social_auth import register_social_routes
 from .native_auth import register_native_routes
@@ -24,6 +26,8 @@ def create_app(url=None):
     app = FastAPI(title='CareLink', version='0.2.0')
     sessions = database(url)
     app.state.sessions = sessions
+    # Replaceable in tests; reads GEMINI_API_KEY / GEMINI_MODEL from the environment.
+    app.state.prescription_reader = gemini_reader()
     limiter = RateLimit()
     app.add_middleware(CORSMiddleware,
         allow_origins=os.getenv('CORS_ORIGINS', 'http://localhost:4200').split(','),
@@ -220,6 +224,28 @@ def create_app(url=None):
         rows = [unpack(r) for r in s.scalars(select(Record).where(Record.owner == patient_id, Record.kind == 'reading'))]
         # Newest measurement first, even when an older reading is entered later.
         return sorted(rows, key=lambda r: datetime.fromisoformat(r['measured_at']), reverse=True)
+
+    @app.post('/prescriptions/extract')
+    def extract_prescription(data: PrescriptionPhoto, u=Depends(patient), s=Depends(db)):
+        """Read a prescription photo into editable drafts. Saves no schedule and no photo."""
+        limiter.check(('prescription', u.id), 15)
+        try:
+            image = base64.b64decode(data.image_base64, validate=True)
+        except ValueError:
+            raise HTTPException(422, 'The photo could not be opened. Please take it again.')
+        if len(image) > 8_000_000:
+            raise HTTPException(413, 'The photo is too large. Please take it again.')
+        passes = 2 if os.getenv('PRESCRIPTION_PASSES', '2') != '1' else 1
+        try:
+            result = read_prescription(app.state.prescription_reader, image, data.mime_type, passes)
+        except ReaderUnavailable:
+            raise HTTPException(503, 'Prescription reading is not set up on this server yet.')
+        except ReaderFailed as error:
+            raise HTTPException(502, str(error))
+        audit(s, u, 'prescription.read', f"{len(result['items'])} drafts")
+        s.commit()
+        result['notice'] = 'These are drafts read from a photo. Check every medicine against your prescription before adding it.'
+        return result
 
     @app.post('/readings', status_code=201)
     def add_reading(data: Reading, u=Depends(patient), s=Depends(db)):

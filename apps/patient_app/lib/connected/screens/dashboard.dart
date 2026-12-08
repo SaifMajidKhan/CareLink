@@ -8,6 +8,7 @@ import '../data/api_client.dart';
 import '../data/reminders.dart';
 import 'report_form.dart';
 import 'schedule_form.dart';
+import 'prescription_scan_screen.dart';
 import 'readings_screen.dart';
 import 'care_screen.dart';
 import 'care_identity_screen.dart';
@@ -218,6 +219,26 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         );
     }
     if (mounted) await _refresh();
+  }
+
+  Future<void> _scanPrescription() async {
+    final added = await Navigator.push<int>(
+      context,
+      MaterialPageRoute(builder: (_) => PrescriptionScanScreen(api: store.api)),
+    );
+    if (!mounted) return;
+    if (added != null && added > 0) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Added $added ${added == 1 ? 'medicine' : 'medicines'} from your prescription',
+            ),
+          ),
+        );
+    }
+    await _refresh();
   }
 
   Future<void> _addSchedule() async {
@@ -553,6 +574,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         pending: _pendingCount,
         busy: _busy,
         onAdd: _addSchedule,
+        onScan: _scanPrescription,
       ),
     };
     return Scaffold(
