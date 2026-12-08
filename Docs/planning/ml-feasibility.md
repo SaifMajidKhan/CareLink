@@ -54,3 +54,7 @@ Discuss a documented research-data or simulation-based evaluation approach with 
 ## Feasibility completion condition
 
 Record either a justified, usable dataset and target with an evaluation design, or an explicitly accepted alternative with limitations. This condition is currently unmet. Dataset discovery and detailed audit are next work, not completed work.
+
+## Questionnaire audit update — 2026-10-08
+
+See [hypertension-dataset-audit.md](hypertension-dataset-audit.md) for verified reconciliation of the raw workbook with the publisher's 159-row training CSV. This supports investigation of a separate questionnaire-score reproduction experiment, not acceptance for CareLink daily forecasting. No model has been trained and the feasibility completion condition remains unmet.

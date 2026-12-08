@@ -2,7 +2,7 @@
 
 CareLink is our approved BSCS Final Year Project: a medication-reporting and care-coordination app for people managing hypertension or diabetes.
 
-**Progress updated: 8 December 2026.** The Flutter Android app includes medication schedules, dose reports, history, health readings, profiles and offline reporting. The same app now has a caregiver mode for scanning a patient’s QR code or entering their ID and requesting access. The patient decides whether to approve the request. The FastAPI backend is hosted on Render and stores records in Neon PostgreSQL. A separate model was trained on synthetic data, with its Colab notebook and results saved in this repository.
+**Progress updated: 8 December 2026.** The Flutter Android app includes medication schedules, dose reports, history, health readings, profiles and offline reporting. The same app now has a caregiver mode for scanning a patient’s QR code or entering their ID and requesting access. The patient decides whether to approve the request. Patients can photograph a prescription; the app reads it into editable drafts and adds only the medicines the patient confirms. A Reports screen shows 7- and 30-day dose and reading trends, and Activity & vitals reads steps, heart rate, blood pressure and glucose from the phone's health apps through Health Connect, with the patient's permission. The FastAPI backend is hosted on Render (US, Oregon) and stores records in Neon PostgreSQL (US East, Ohio). A separate model was trained on synthetic data, with its Colab notebook and results saved in this repository.
 
 The project is a working development prototype. Final device acceptance, complete social-login walkthroughs, production release preparation and useful real-world AI prediction remain open.
 
@@ -14,7 +14,10 @@ The project is a working development prototype. Final device acceptance, complet
 | Patient app | Connected Flutter app with schedules, reporting, history, reminders and profiles |
 | Caregiver mode | Email account, camera QR scanner, manual ID entry and read-only dose updates after approval; physical camera test pending |
 | Design | Shorter Today, History, Profile and forms; large text and touch targets retained for older and middle-aged patients |
-| Backend | FastAPI deployed on Render with Neon PostgreSQL |
+| Prescription scanning | Photo → editable drafts in about 7 seconds; two readings compared, unknown names flagged, nothing saved until the patient confirms |
+| Reports | 7/30-day taken rate, day-by-day chart, per-medicine results, streak, blood-pressure and glucose trends, copy-for-doctor summary; works offline |
+| Phone health data | Health Connect (Samsung Health, Mi Fitness, watches): steps, heart rate, BP, glucose; read-only, stays on the phone; real-phone test pending |
+| Backend | FastAPI deployed on Render (Oregon) with Neon PostgreSQL (Ohio) |
 | Google login | Native SDK implemented; user confirmed that the device account picker opens; completed login and session restoration still need confirmation |
 | Facebook login | Native SDK, Android registration and backend verification configured; real-account walkthrough still pending |
 | AI/ML | Synthetic-data generation, training and validation completed for a baseline experiment; live personal prediction is not deployed |
@@ -60,6 +63,31 @@ The project is a working development prototype. Final device acceptance, complet
 
 Android controls notification delivery; exact timing, reboot behaviour and background delivery still need physical-phone acceptance checks.
 
+### Prescription scanning
+
+- **Scan prescription** on Today opens the camera or gallery. Tips and a privacy note are shown before the photo is sent.
+- The backend reads the photo twice with a vision model and returns **drafts**; the photo is not stored and no medicine is saved at this stage.
+- Each draft shows what was read from the photo, a badge (**Recognised**, **Check this**, or **Not in drug list – please check**), the reasons for any warning and spelling suggestions.
+- Dose times are suggested from the written directions: `1+0+1`, `BD`, `TDS`, `HS`, `OD`, and Urdu directions such as روزانہ, صبح, شام, رات and دن میں دو بار. A `4+4+4` direction also becomes **“4 tablets each time”**.
+- The patient edits names, strength, instructions, times and duration, ticks **I checked this against my prescription** for each medicine, then adds only the confirmed ones.
+- If one reading is slow, the app uses the other and asks the patient to check names carefully; a scan never waits more than 45 seconds.
+
+### Reports
+
+- **Profile → My reports** shows the last **7 or 30 days**: the share of due doses reported taken, Taken / Skipped / Not confirmed counts and a streak of days with every dose taken.
+- A day-by-day stacked bar chart and a per-medicine list with progress bars.
+- Blood-pressure and glucose averages, latest values and trend lines. Glucose units are never mixed.
+- **Copy report for my doctor** copies a plain-text summary to paste into a message.
+- Built from data already on the phone, so it also works offline. An unanswered dose counts as **not confirmed**, never as missed, and the screen states that the figures are not a diagnosis.
+
+### Activity & vitals (Health Connect)
+
+- **Profile → Activity & vitals** explains what will be read, then opens Android's Health Connect permission screen.
+- With permission it shows today's steps, a 7-day steps chart and daily average, heart rate (latest, average, range) and blood pressure/glucose saved by Samsung Health, Mi Fitness, Fitbit or a watch, with the source app named.
+- Read only: CareLink never writes to the patient's health apps. The data stays on the phone and is not uploaded or shared with caregivers. Watch readings are labelled as possibly different from a cuff.
+- If Health Connect is missing or needs an update, the screen says so or offers to install it.
+- The plugin is reached through one small interface (`data/health_source.dart`), so the screen is tested with a fake source.
+
 ### Health readings and caregiver consent
 
 - Record blood-pressure and glucose readings with their units and measurement times.
@@ -74,6 +102,7 @@ See the [two-account walkthrough](Docs/implementation/caregiver-mobile-and-acces
 
 ### UI and file organization
 
+- Today keeps **Scan** and **Add** at the top right, so they do not move down as medicines are added. The dose card shows time and status on one line and places snooze beside **Record dose**.
 - Shorter Today, History and Profile layouts bring common actions closer to the top.
 - Profile links directly to care ID, care team, health readings, medicines and settings. QR details, reminders and sign-out each have a clear place.
 - Medicine, report, correction and reading forms keep the required fields and review steps with fewer repeated headings.
@@ -92,15 +121,19 @@ See the [design record](Docs/design/colour-scheme.md), [earlier UI work](Docs/im
 - Password hashing, expiring sessions, server-side token hashing, request validation and audit records.
 - Google/Facebook credential verification on the server; no automatic linking of accounts based only on a matching email address.
 - Earlier browser-login routes remain available for older clients; the current Android app uses native SDKs.
+- Prescription reading endpoint (`POST /prescriptions/extract`): two parallel vision-model readings, drug-list matching, rule-based dose times (including Urdu directions) and a 45-second limit. See [the backend README](backend/README.md#prescription-photo-reading).
 - Render deployment configuration and Neon integration, using pooled request connections and a direct connection for initial table creation.
 - `opentelemetry-api` is pinned to `1.45.3`. Version 1.46.0 breaks request handling in FastAPI 0.162, and Render installs fresh packages on every deploy.
 - Repeatable Neon/API smoke test verified fictional account creation, persisted schedules/reports/readings, duplicate prevention, consent and revocation; temporary test records were cleaned up.
 
 | Hosted resource | Address |
 | --- | --- |
-| API | [CareLink API](https://carelink-api-orjq.onrender.com) |
-| Health check | [API health](https://carelink-api-orjq.onrender.com/health) |
-| API documentation | [Interactive API reference](https://carelink-api-orjq.onrender.com/docs) |
+| API | [CareLink API](https://carelink-api-us.onrender.com) — Render free web service `carelink-api-us`, Oregon (US West) |
+| Health check | [API health](https://carelink-api-us.onrender.com/health) |
+| API documentation | [Interactive API reference](https://carelink-api-us.onrender.com/docs) |
+| Database | Neon PostgreSQL project `CareLink-DB`, AWS US East 2 (Ohio), free plan |
+
+On 8 December 2026 the API moved from Singapore to Oregon because the prescription-reading service does not accept requests from the Singapore region. The old Singapore service is suspended, and the Neon database password was changed and updated in Render. The free service sleeps after 15 minutes without requests and takes about a minute to wake; open the health check a few minutes before a demonstration, or use an uptime monitor during demo week.
 
 The phone communicates with the API and never receives database credentials. Provider secrets and database URLs stay in private environment configuration. This deployed development service does not yet establish production readiness.
 
@@ -157,7 +190,10 @@ The table includes the latest mobile checks and earlier backend and deployment c
 | --- | --- |
 | Flutter static analysis | No issues found (8 December 2026) |
 | Flutter automated tests | **60 passed** (8 December 2026), after removing 13 tests that only covered the retired local-only prototype and adding 3 Today-screen tests |
-| Backend automated tests | **49 passed** with `opentelemetry-api` 1.45.3, using isolated test databases (5 December 2026) |
+| Backend automated tests | **69 passed** with `opentelemetry-api` 1.45.3, using isolated test databases (8 December 2026), including 19 prescription-reading tests |
+| Reports and Activity tests | **17 passed** (8 December 2026): report calculations, Reports screen, Health Connect screen with a fake source, and small-phone/large-text layouts |
+| Android build with Health Connect | App builds and runs on the emulator with compileSdk 37, minimum Android 8 and `FlutterFragmentActivity` (8 December 2026) |
+| Hosted prescription scan | Fictional test prescription read in **6.6 seconds** using both readings; Urdu once-daily direction, `2+2+2` times and drug-list badges shown correctly (8 December 2026) |
 | Emulator walkthrough | Add medicine, record a dose, history and correction, care ID, care team, blood-pressure reading, medicines list and reminder permission checked with fictional data (7–8 December 2026) |
 | Root `npm run build` | Passed: Neon configuration loaded and Python backend compiled |
 | Android debug build | Updated APK built and package ID/camera permission checked (9 November 2026); the earlier build was installed and launched on the emulator |
@@ -199,8 +235,9 @@ The earlier local-only Flutter prototype (`lib/features/`, `lib/app.dart`, `lib/
 5. **Test the mobile caregiver flow on two phones:** scan the QR, repeat with manual ID entry, approve or decline, view permitted updates and check that removal blocks access. Ask older and middle-aged users to try the shorter patient screens.
 6. **Continue ML work:** review the validation threshold and error trade-offs, retain the held-out test for final evaluation, and seek suitable real data before making personal-prediction claims.
 7. **Doctor profile:** decide the doctor role's permissions, then add the hospital/clinic and show it with the doctor's name in care requests.
-8. **Prescription photo (planned):** read a prescription photo with a vision model through the backend, check medicine names against Pakistan's DRAP registered-drug list, and show every medicine as an editable draft. Nothing is saved until the patient confirms each one.
-9. **Prepare production features and release:** email ownership checks/password recovery, authenticated provider linking if required, durable abuse controls, versioned schema migrations/backup procedures, encrypted phone databases, release signing and Play Console testing.
+8. **Health Connect on a real phone:** connect a phone with Samsung Health or Mi Fitness and check steps, heart rate and source names.
+9. **Prescription scanning accuracy:** measure accuracy on 20–30 fictional prescriptions (names, strengths and times read correctly), and extend the drug list with Pakistan's DRAP registered-drug list.
+10. **Prepare production features and release:** email ownership checks/password recovery, authenticated provider linking if required, durable abuse controls, versioned schema migrations/backup procedures, encrypted phone databases, release signing and Play Console testing.
 
 CareLink currently records reports and supports coordination. It does not diagnose, prescribe or recommend treatment changes.
 
@@ -211,7 +248,7 @@ CareLink currently records reports and supports coordination. It does not diagno
 - [Patient app run instructions](apps/patient_app/README.md)
 - [Backend run instructions](backend/README.md)
 - [Neon integration verification](Docs/implementation/neon-verification.md)
-- [Render deployment guide](Docs/implementation/deploy-render.md)
+- [Render deployment guide](Docs/implementation/deploy-render.md), including the move to the US server
 - [Account and social-login setup/history](Docs/implementation/account-and-social-sign-in.md)
 
 Some implementation documents describe earlier checkpoints. Use this dated README and the latest linked verification notes for the current overall status.

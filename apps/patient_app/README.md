@@ -43,6 +43,44 @@ and explicit report counts. Profile groups care, routine and account options;
 Patient ID and QR have their own page. Forms share clear labels and save controls.
 See [the UI redesign notes](../../Docs/implementation/patient-ui-redesign.md).
 
+## Prescription scanning
+
+`lib/connected/screens/prescription_scan_screen.dart` takes or chooses a photo
+and sends it to `POST /prescriptions/extract`.
+`prescription_review_screen.dart` shows the returned drafts: what was read,
+a badge (**Recognised**, **Check this**, **Not in drug list – please check**),
+warnings, spelling suggestions and editable name, strength, instructions, times
+and duration. Each medicine must be ticked as checked against the prescription;
+only confirmed medicines are added as schedules.
+`models/prescription_draft.dart` turns a confirmed draft into a schedule.
+Tests: `test/prescription_review_test.dart`.
+
+## Reports
+
+`screens/reports_screen.dart` (Profile → My reports) uses `models/care_report.dart`
+for all calculations and `widgets/report_charts.dart` for the charts (drawn with
+Flutter widgets; no chart package). Tests: `test/care_report_test.dart`,
+`test/reports_screen_test.dart`.
+
+## Activity & vitals (Health Connect)
+
+`screens/activity_screen.dart` (Profile → Activity & vitals) reads steps, heart
+rate, blood pressure and glucose through `data/health_source.dart`, the only file
+that uses the `health` package. Calculations are in `models/health_summary.dart`.
+Tests use a fake source: `test/activity_screen_test.dart`.
+
+Android requirements added for this feature:
+
+- `health: 14.0.0` (pinned) needs **compileSdk 37**. Install *Android SDK Platform
+  API 37* in Android Studio's SDK Manager before building. `targetSdk` is unchanged.
+- `minSdk` is at least 26 (Android 8.0). Health Connect itself needs Android 9+.
+- `MainActivity` extends `FlutterFragmentActivity`.
+- The manifest declares four read-only Health Connect permissions and the
+  privacy-rationale intent filter and activity alias.
+
+The emulator usually has no steps or watch data; test on a phone whose health
+app (for example Samsung Health) shares data with Health Connect.
+
 ## Google and Facebook
 
 The Android build now uses native SDK sign-in. Google opens the device account

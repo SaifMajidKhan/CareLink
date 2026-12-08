@@ -62,7 +62,7 @@ After deployment, test `https://YOUR-API.onrender.com/health`. The patient app's
 
 Run tests with `python -m pytest tests -q`. Use an isolated test database. Passwords use scrypt; opaque session tokens are hashed at rest and expire after seven days. Public registration cannot select administrator or coordinator roles.
 
-The API is hosted at https://carelink-api-orjq.onrender.com with Neon PostgreSQL. Production work still required includes email ownership verification, password recovery, persistent distributed abuse controls, versioned database migrations/backups, encrypted phone databases, physical-device notification acceptance, and explicitly reviewed coordinator/admin policies.
+The API is hosted at https://carelink-api-us.onrender.com (Render, Oregon) with Neon PostgreSQL (Ohio). See the [Render deployment guide](../Docs/implementation/deploy-render.md). Production work still required includes email ownership verification, password recovery, persistent distributed abuse controls, versioned database migrations/backups, encrypted phone databases, physical-device notification acceptance, and explicitly reviewed coordinator/admin policies.
 
 ## Optional Google and Facebook sign-in
 
@@ -76,10 +76,13 @@ Set `PUBLIC_API_URL` and the relevant Google/Meta credentials privately in Rende
 
 How a photo is read (`app/prescriptions.py`):
 
-1. A vision model (Gemini, `GEMINI_MODEL`, default `gemini-3.6-flash`) is asked to copy each medicine line exactly, return JSON, and write "unreadable" instead of guessing. Temperature is 0.
-2. The photo is read twice in parallel (`PRESCRIPTION_PASSES=2`). A name that differs between the two readings is marked **Check this**.
+1. A vision model (Gemini, `GEMINI_MODEL`, default `gemini-3.6-flash`) is asked to copy each medicine line exactly, keep Urdu directions in Urdu, return JSON, and write "unreadable" instead of guessing. Temperature is 0 and thinking is set to low for speed; if a model rejects a setting, the request falls back to simpler formats and older models.
+2. The photo is read twice in parallel (`PRESCRIPTION_PASSES=2`). A name that differs between the two readings is marked **Check this**. Once the first reading arrives, the second gets at most 6 more seconds; if it is late, the first is used and the patient is told the names could not be double-checked. Each Gemini call stops after 40 seconds and a scan after 45 seconds.
 3. Names are compared with a drug list (fuzzy matching, so "Amlodipin" → Amlodipine; brands such as Glucophage → Metformin). The starter list covers hypertension, diabetes and common co-prescribed medicines; extend it with the DRAP registered-drug export for production.
-4. Dose times come from plain rules, not the model: `1+0+1` → 08:00 and 20:00, `BD`, `TDS`, `QID`, `HS`, `OD`. "SOS"/"as needed" gets no times.
-5. Low model confidence, unknown names and unreadable frequencies are flagged for the patient.
+4. Dose times come from plain rules, not the model: `1+0+1` → 08:00 and 20:00, `BD`, `TDS`, `QID`, `HS`, `OD`, and Urdu directions (روزانہ → 08:00, صبح/شام/رات → 08:00/20:00/22:00, دن میں دو/تین بار → twice/three times a day). "SOS", "as needed" and ضرورت کے وقت get no times.
+5. A same-amount pattern such as `4+4+4` adds "4 tablets each time" to the instructions; mixed amounts such as `2+1+2` are left for the patient.
+6. Low model confidence, unknown names (badge: **Not in drug list – please check**) and unreadable frequencies are flagged for the patient.
 
-Set `GEMINI_API_KEY` privately in Render (or an ignored local env file). Without it the endpoint answers 503 and the app explains that scanning is not set up. Use fictional prescriptions while on the free tier.
+The server log records how long each reading and each scan took (`Gemini answered in …`, `Prescription read in …`). On 8 December 2026 a fictional prescription took 6.6 seconds with both readings.
+
+Set `GEMINI_API_KEY` privately in Render (or an ignored local env file). Host the API in a region the model accepts (the US service works; Singapore was refused). Without it the endpoint answers 503 and the app explains that scanning is not set up. Use fictional prescriptions while on the free tier.

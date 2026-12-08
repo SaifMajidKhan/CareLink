@@ -41,7 +41,7 @@ email/password accounts are not automatically linked by matching email.
 - People without a saved sign-in open a guest welcome screen. It contains no patient records, sample medicine reports or invented account identity.
 - Medicines, history, readings, care-team actions and navigation tabs ask the guest to sign in or create an account. Dismissing the prompt keeps the person in guest mode. Guest browsing does not open a patient database or send health records to the API.
 - A signed-in patient continues to use their saved account. Guest access does not silently sign out existing patients or move their pending reports.
-- Sign-in and registration use the configured API address automatically. The public default is `https://carelink-api-orjq.onrender.com`; there is no patient-facing server-address form.
+- Sign-in and registration use the configured API address automatically. The public default is `https://carelink-api-us.onrender.com`; there is no patient-facing server-address form.
 - Forms validate name, email, password length and password confirmation. API validation errors are displayed beside the relevant field instead of the generic `(422)` message. Submitted password values are not included in error messages.
 - The early "FYP demonstration / fictional details" banner was removed from the connected app's welcome, account and profile screens. The project's prototype and data limitations remain documented in the repository.
 - Google and Facebook buttons check the backend's availability flags. An unconfigured provider stays disabled and email sign-in remains available. A button is not evidence of completed provider setup.
@@ -89,11 +89,13 @@ Provider identity is keyed by provider plus subject ID. A matching email never a
 
 Temporary authorization flows expire after 10 minutes; handoff codes expire after 90 seconds and are single-use. New social accounts are patients only, and disabled accounts cannot sign in. The two new tables are additive; existing account IDs, password hashes and phone queues are retained. This remains initial schema creation, not a general migration framework.
 
+> **Updated 8 December 2026:** the API moved to `https://carelink-api-us.onrender.com` (Oregon). The callback addresses below use the new server; the old Singapore address is suspended and must be replaced in the Google and Meta consoles.
+
 ## Step 1: deploy the new backend code
 
 Commit and push the backend authentication changes on the active member branch, then let Render deploy that commit. Keep this separate from the Flutter UI commit and the other member's portal work. Saving provider credentials on the old deployment does not add the new routes.
 
-In Render, set `PUBLIC_API_URL` to `https://carelink-api-orjq.onrender.com`. The code can also use Render's `RENDER_EXTERNAL_URL`, but an explicit public address makes the callback setup easier to review. The configured address must be HTTPS and have no path, query or fragment.
+In Render, set `PUBLIC_API_URL` to `https://carelink-api-us.onrender.com`. The code can also use Render's `RENDER_EXTERNAL_URL`, but an explicit public address makes the callback setup easier to review. The configured address must be HTTPS and have no path, query or fragment.
 
 ## Step 2: configure Google
 
@@ -102,7 +104,7 @@ In Render, set `PUBLIC_API_URL` to `https://carelink-api-orjq.onrender.com`. The
 3. Register this exact authorized redirect URI:
 
 ```text
-https://carelink-api-orjq.onrender.com/auth/social/google/callback
+https://carelink-api-us.onrender.com/auth/social/google/callback
 ```
 
 4. Privately add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to the Render service's environment. Save and redeploy. Never paste the secret into chat or commit it.
@@ -116,7 +118,7 @@ Google's console uses the HTTPS callback above. The `carelink://` URL is the fin
 2. Configure Facebook Login's valid OAuth redirect URI as:
 
 ```text
-https://carelink-api-orjq.onrender.com/auth/social/facebook/callback
+https://carelink-api-us.onrender.com/auth/social/facebook/callback
 ```
 
 3. Add `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET` privately in Render. Also set `FACEBOOK_GRAPH_VERSION` to a supported version shown by the Meta app, in the format `vNN.0` using the actual version number. No Graph version is silently guessed by the backend.

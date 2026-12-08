@@ -64,20 +64,52 @@ class TodayView extends StatelessWidget {
     return ListView(
       key: const PageStorageKey('patient-today'),
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Hello, $firstName',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-        ),
-        Text(
-          CareFormat.longDate(now),
-          style: Theme.of(context).textTheme.bodyMedium,
+        // Greeting on the left; the two main actions stay at the top right,
+        // so they never move down as more medicines are added.
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      'Hello, $firstName',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                  ),
+                  Text(
+                    CareFormat.longDate(now),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ],
+              ),
+            ),
+            if (doses.isNotEmpty) ...[
+              if (onScan != null) ...[
+                const SizedBox(width: 8),
+                _HeaderAction(
+                  icon: Icons.document_scanner_outlined,
+                  label: 'Scan',
+                  tooltip: 'Scan prescription',
+                  onTap: onScan!,
+                ),
+              ],
+              const SizedBox(width: 8),
+              _HeaderAction(
+                icon: Icons.add_rounded,
+                label: 'Add',
+                tooltip: 'Add medicine',
+                onTap: onAdd,
+              ),
+            ],
+          ],
         ),
         const SizedBox(height: 10),
         if (doses.isEmpty) ...[
@@ -147,28 +179,6 @@ class TodayView extends StatelessWidget {
                 ],
               ),
             ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              if (onScan != null) ...[
-                Expanded(
-                  child: _QuickAction(
-                    icon: Icons.document_scanner_outlined,
-                    label: 'Scan prescription',
-                    onTap: onScan!,
-                  ),
-                ),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                child: _QuickAction(
-                  icon: Icons.add_rounded,
-                  label: 'Add medicine',
-                  onTap: onAdd,
-                ),
-              ),
-            ],
-          ),
         ],
         const SizedBox(height: 10),
         CareSyncLine(updated: updated, pending: pending, busy: busy),
@@ -201,40 +211,55 @@ class _AllRecordedCard extends StatelessWidget {
   }
 }
 
-class _QuickAction extends StatelessWidget {
-  const _QuickAction({
+/// A square, labelled button for the top-right of Today. Fixed width keeps it
+/// in place on small phones and with large text.
+class _HeaderAction extends StatelessWidget {
+  const _HeaderAction({
     required this.icon,
     required this.label,
+    required this.tooltip,
     required this.onTap,
   });
   final IconData icon;
-  final String label;
+  final String label, tooltip;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      child: CareCard(
-        onTap: onTap,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: scheme.primary, size: 28),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: scheme.primary,
-                fontWeight: FontWeight.w600,
-              ),
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        excludeSemantics: true,
+        child: SizedBox(
+          width: 64,
+          height: 64,
+          child: CareCard(
+            onTap: onTap,
+            padding: const EdgeInsets.all(6),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: scheme.primary, size: 26),
+                const SizedBox(height: 2),
+                SizedBox(
+                  height: 16,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

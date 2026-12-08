@@ -10,6 +10,9 @@ import 'report_form.dart';
 import 'schedule_form.dart';
 import 'prescription_scan_screen.dart';
 import 'readings_screen.dart';
+import 'reports_screen.dart';
+import 'activity_screen.dart';
+import '../data/health_source.dart';
 import 'care_screen.dart';
 import 'care_identity_screen.dart';
 import 'edit_profile_screen.dart';
@@ -426,6 +429,24 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _reports() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReportsScreen(store: store, doses: _doses),
+      ),
+    );
+  }
+
+  Future<void> _activity() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ActivityScreen(source: HealthConnectSource()),
+      ),
+    );
+  }
+
   Future<void> _manageSchedules() async {
     await Navigator.push(
       context,
@@ -560,6 +581,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         onIdentity: _identity,
         onCare: _care,
         onReadings: _readings,
+        onReports: _reports,
+        onActivity: _activity,
         onManage: _manageSchedules,
         onSettings: _settings,
       ),

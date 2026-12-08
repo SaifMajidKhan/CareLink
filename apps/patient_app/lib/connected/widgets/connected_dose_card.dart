@@ -54,10 +54,13 @@ class ConnectedDoseCard extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      '${dose['instructions']}',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
+                    if ('${dose['instructions'] ?? ''}'.trim().isNotEmpty)
+                      Text(
+                        '${dose['instructions']}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
                   ],
                 ),
               ),
@@ -82,16 +85,15 @@ class ConnectedDoseCard extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              Text(
-                '· ${CareFormat.zone('${dose['timezone']}')}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              // Time zone only when it is not the patient's usual one.
+              if ('${dose['timezone']}' != 'Asia/Karachi')
+                Text(
+                  '· ${CareFormat.zone('${dose['timezone']}')}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              // Status on the same line as the time saves a row.
+              DoseStatusTag('${report?['outcome'] ?? dose['status']}'),
             ],
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: DoseStatusTag('${report?['outcome'] ?? dose['status']}'),
           ),
           if (report != null) ...[
             const SizedBox(height: 8),
@@ -121,21 +123,31 @@ class ConnectedDoseCard extends StatelessWidget {
             ),
           if (canReport && onRecord != null) ...[
             const SizedBox(height: 10),
-            FilledButton.icon(
-              onPressed: onRecord,
-              icon: Icon(
-                report == null ? Icons.edit_note_rounded : Icons.edit_outlined,
-              ),
-              label: Text(report == null ? 'Record dose' : 'Correct report'),
-            ),
-          ],
-          // Snoozing only makes sense once the dose time has arrived.
-          if (report == null && canReport && onSnooze != null) ...[
-            const SizedBox(height: 6),
-            TextButton.icon(
-              onPressed: onSnooze,
-              icon: const Icon(Icons.snooze_rounded, size: 20),
-              label: const Text('Remind me in 10 minutes'),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: onRecord,
+                    icon: Icon(
+                      report == null
+                          ? Icons.edit_note_rounded
+                          : Icons.edit_outlined,
+                    ),
+                    label: Text(
+                      report == null ? 'Record dose' : 'Correct report',
+                    ),
+                  ),
+                ),
+                // Snoozing only makes sense once the dose time has arrived.
+                if (report == null && onSnooze != null) ...[
+                  const SizedBox(width: 8),
+                  IconButton.outlined(
+                    tooltip: 'Remind me in 10 minutes',
+                    onPressed: onSnooze,
+                    icon: const Icon(Icons.snooze_rounded),
+                  ),
+                ],
+              ],
             ),
           ],
         ],

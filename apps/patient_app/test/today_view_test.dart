@@ -35,8 +35,41 @@ void main() {
     var added = 0;
     await showToday(tester, [uiDose()], onAdd: () => added++);
     expect(find.text('Add your first medicine'), findsNothing);
-    await tester.tap(find.text('Add medicine'));
+    // Add stays at the top right, above the list.
+    await tester.tap(find.byTooltip('Add medicine'));
     expect(added, 1);
+  });
+
+  testWidgets('Scan and Add stay at the top even with many medicines', (
+    tester,
+  ) async {
+    final many = [
+      for (var i = 0; i < 8; i++)
+        uiDose()
+          ..['key'] = 'dose-$i'
+          ..['name'] = 'Medicine $i',
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: TodayView(
+            name: 'Amina Khan',
+            doses: many,
+            doseBuilder: (dose) => Text('Focus: ${dose['name']}'),
+            onDoseDetails: (_) {},
+            onAdd: () {},
+            onScan: () {},
+            updated: 'just now',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scan = tester.getTopLeft(find.byTooltip('Scan prescription'));
+    final greeting = tester.getTopLeft(find.text('Hello, Amina'));
+    expect(scan.dy, lessThan(greeting.dy + 40));
+    expect(find.byTooltip('Add medicine').hitTestable(), findsOneWidget);
   });
 
   testWidgets('shows recorded doses openly when every dose is recorded', (

@@ -120,7 +120,7 @@ package rename creates a new app sandbox regardless of cipher migration.
 - Flutter tests: **65 passed**, including native credential exchange, cancelled SDK flows, older-backend handling and missing Android configuration.
 - Backend tests: **49 passed**, including signed native Google tokens, bad audience/issuer/expiry/signature rejection, no client-profile trust, Meta token inspection and existing browser/medication workflows.
 - Root `npm run build`: backend configuration and Python compilation passed.
-- Android debug APK built successfully for `com.carelinkteam.patient` after enabling AGP resource generation for SDK settings. Real native-picker/account completion still needs an Android walkthrough.
+- Android debug APK built successfully for `com.carelinkteam.patient` after enabling AGP resource generation for SDK settings. On 4 November 2026, the user confirmed that the native Google account picker opens in this app. Completing Google login and restoring the session after reopening are still awaiting confirmation.
 - APK package/activity were inspected, the v2 APK signature verified, and the certificate SHA-1 matched the value registered in Google/Meta. The professional package starts on the emulator; the old starter package was kept.
 - The final APK excludes the unused advertising-ID and Privacy Sandbox advertising permissions. Meta's automatic app-event and advertiser-ID collection flags remain disabled.
 - The native backend was pushed in `2afe78b`, with the matching app in `d9364fc`. The deployed `/auth/providers` reports both `native_available` flags as true. Both native credential endpoints reject deliberately invalid credentials with HTTP 401. This does not prove successful real-account login.

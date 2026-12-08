@@ -2,7 +2,8 @@
 # Create the PostgreSQL database separately and enter DATABASE_URL in Render.
 services:
   - type: web
-    name: carelink-api
+    name: carelink-api-us
+    region: oregon   # Gemini refuses requests from Singapore; the database is in Ohio.
     runtime: python
     plan: free
     rootDir: backend
@@ -11,10 +12,12 @@ services:
     healthCheckPath: /health
     envVars:
       - key: PUBLIC_API_URL
-        value: https://carelink-api-orjq.onrender.com
+        value: https://carelink-api-us.onrender.com
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: CORS_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
         sync: false

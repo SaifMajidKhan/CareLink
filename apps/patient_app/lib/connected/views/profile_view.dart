@@ -15,6 +15,8 @@ class ProfileView extends StatelessWidget {
     required this.onReadings,
     required this.onManage,
     required this.onSettings,
+    this.onReports,
+    this.onActivity,
   });
 
   final Map<String, dynamic> user;
@@ -24,6 +26,7 @@ class ProfileView extends StatelessWidget {
       onReadings,
       onManage,
       onSettings;
+  final VoidCallback? onReports, onActivity;
 
   @override
   Widget build(BuildContext context) {
@@ -95,6 +98,24 @@ class ProfileView extends StatelessWidget {
           padding: EdgeInsets.zero,
           child: Column(
             children: [
+              if (onReports != null) ...[
+                CareActionRow(
+                  compact: true,
+                  icon: Icons.insights_rounded,
+                  title: 'My reports',
+                  onTap: onReports!,
+                ),
+                const Divider(),
+              ],
+              if (onActivity != null) ...[
+                CareActionRow(
+                  compact: true,
+                  icon: Icons.directions_walk_rounded,
+                  title: 'Activity & vitals',
+                  onTap: onActivity!,
+                ),
+                const Divider(),
+              ],
               CareActionRow(
                 compact: true,
                 icon: Icons.qr_code_2_rounded,
