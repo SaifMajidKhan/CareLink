@@ -1,0 +1,54 @@
+/// CareLink privacy policy shown inside the app.
+///
+/// Generated from backend/app/privacy.py (the public /privacy page). Keep both
+/// identical: Google Play checks that the in-app and online policies match.
+library;
+
+const privacyEffectiveDate = "9 December 2026";
+
+const privacyRoute = '/privacy';
+
+const privacySections = <(String, List<String>)>[
+  ("Who we are", [
+    "CareLink is a medication-reporting and care-coordination app for people managing hypertension or diabetes and the caregivers they choose. It is developed as a Final Year Project by students of Riphah International University, Islamabad, Pakistan.",
+    "CareLink is not a medical device. It does not diagnose, prescribe or recommend changes to treatment. Always follow the advice of your doctor or another qualified healthcare professional.",
+  ]),
+  ("Information you give us", [
+    "Account details: your name, email address and role (patient or caregiver). If you sign in with Google or Facebook, we receive your account identifier, name and email from that provider.",
+    "Health records you enter: medicine schedules, reports that a dose was taken or skipped, corrections, blood-pressure and blood-glucose readings, and the condition you choose in your profile.",
+    "Care connections: the caregivers you approve, and notes they add for you.",
+  ]),
+  ("Prescription photos", [
+    "When you scan a prescription, the photo is sent over an encrypted connection to the CareLink server and to the Google Gemini API, which reads the handwriting. CareLink does not store the photo.",
+    "The result is shown to you as drafts. Nothing is added to your medicines until you check and confirm each one.",
+  ]),
+  ("Health Connect data", [
+    "If you allow it, CareLink reads the following from Health Connect on your phone: steps, heart rate, blood pressure and blood glucose. These may come from apps such as Samsung Health or Mi Fitness, or from a watch.",
+    "CareLink only reads this data; it never writes to or changes your health apps. It is used only to show you your own activity and vitals on the Activity & vitals screen.",
+    "This data stays on your phone. It is not uploaded to CareLink servers, not shared with your caregivers or anyone else, not sold, and not used for advertising or to build advertising profiles.",
+    "You can stop access at any time in Health Connect settings (App permissions → CareLink).",
+  ]),
+  ("How we use information", [
+    "To provide the app: medicine reminders, history, reports, prescription reading and the caregiver sharing that you approve.",
+    "To keep the service secure: sign-in sessions, abuse limits and a record of changes to health reports.",
+    "We do not sell personal information and we do not show advertising.",
+  ]),
+  ("Who can see your information", [
+    "Caregivers you approve can see the information you share with them. You can remove a caregiver at any time, and they then lose access.",
+    "Service providers that run CareLink for us: Render (server hosting, United States), Neon (database, United States) and Google (Gemini API for reading prescription photos). They process data only to provide these services.",
+    "We may disclose information if required by law.",
+  ]),
+  ("Security and storage", [
+    "Connections use HTTPS. Passwords are stored as one-way hashes, and sign-in tokens are hashed on the server. Information downloaded to your phone is kept in CareLink's private app storage.",
+    "Server data is stored in the United States.",
+  ]),
+  ("Keeping and deleting your information", [
+    "We keep your information while your account exists. You can ask us to delete your account and the health records stored on our servers, and we will do so. Health Connect data is never stored by us.",
+  ]),
+  ("Children", [
+    "CareLink is intended for adults. It is not directed at children under 13.",
+  ]),
+  ("Changes and contact", [
+    "We will update this page if our practices change and show the new effective date.",
+  ]),
+];

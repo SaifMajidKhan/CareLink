@@ -9,4 +9,16 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         NativeAuthConfiguration.install(flutterEngine, resources)
     }
+
+    // Health Connect opens CareLink with these actions to show its privacy
+    // policy (required by Google Play). Start Flutter on the policy page.
+    override fun getInitialRoute(): String? {
+        val action = intent?.action
+        if (action == "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" ||
+            action == "android.intent.action.VIEW_PERMISSION_USAGE"
+        ) {
+            return "/privacy"
+        }
+        return super.getInitialRoute()
+    }
 }

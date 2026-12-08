@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../widgets/care_action_row.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
+import 'privacy_policy_screen.dart';
 
 enum PatientSettingsAction { reminders, remindersOff, reconnect, signOut }
 
@@ -59,6 +60,17 @@ class PatientSettingsScreen extends StatelessWidget {
                 subtitle: 'Sign in again to the same account.',
                 onTap: () =>
                     Navigator.pop(context, PatientSettingsAction.reconnect),
+              ),
+              const Divider(),
+              CareActionRow(
+                compact: true,
+                icon: Icons.privacy_tip_outlined,
+                title: 'Privacy policy',
+                subtitle: 'What CareLink collects and how it is used.',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
+                ),
               ),
               const Divider(),
               CareActionRow(

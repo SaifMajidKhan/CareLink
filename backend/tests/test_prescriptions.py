@@ -367,3 +367,14 @@ def test_reader_stops_at_once_on_a_location_refusal():
     with pytest.raises(_ReaderFailed, match='region'):
         gemini_reader('k', post=post)(b'photo', 'image/jpeg')
     assert len(calls) == 1
+
+
+def test_privacy_policy_is_a_public_web_page(tmp_path, monkeypatch):
+    monkeypatch.setenv('PRIVACY_CONTACT_EMAIL', 'team@example.test')
+    c = setup(tmp_path)
+    r = c.get('/privacy')
+    assert r.status_code == 200 and r.headers['content-type'].startswith('text/html')
+    page = r.text
+    for phrase in ('Health Connect', 'steps, heart rate', 'not uploaded to CareLink servers',
+                   'not sold', 'Gemini', 'not a medical device', 'team@example.test'):
+        assert phrase in page

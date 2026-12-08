@@ -17,7 +17,7 @@ The existing CareLink-DB project and its production branch were linked with the 
 ## Setup observations
 
 - Neon CLI 8.18.0 installed successfully.
-- Initial `neon init` created the link and configuration, but optional Claude agent-plugin installation timed out. Installed Neon skills were available and read; retrying all agent installations was unnecessary.
+- Initial `neon init` created the project link and configuration.
 - Browser sign-in completed successfully.
 - The first API connectivity attempt failed transiently. A read-only check and a retry succeeded.
 - `neon config plan` and `neon deploy` reported that the existing branch matched the Postgres-only policy; deploy downloaded three variable names without exposing their values.

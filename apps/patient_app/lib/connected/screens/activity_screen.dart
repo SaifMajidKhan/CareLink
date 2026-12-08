@@ -11,6 +11,7 @@ import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/health_setup_guide.dart';
+import 'privacy_policy_screen.dart';
 import '../widgets/report_charts.dart';
 
 enum _State { loading, unavailable, needsUpdate, notConnected, connected, failed }
@@ -308,6 +309,7 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
         label: const Text('Choose what to share'),
       ),
       const SizedBox(height: 12),
+      const _PolicyLink(),
       const CareNotice(
         'Read from your phone’s health apps with your permission. It stays on this phone and is not shared with your care team. Watch readings can differ from a blood-pressure cuff; this is not a diagnosis.',
       ),
@@ -334,8 +336,10 @@ class _Intro extends StatelessWidget {
           const SizedBox(height: 12),
           for (final line in const [
             'Read only: CareLink never changes your health app',
+            'Used only to show you your own activity and vitals here',
+            'Stays on this phone: not uploaded, not shared with caregivers',
+            'Never sold or used for advertising',
             'You choose what to share, and can stop at any time in Health Connect',
-            'Stays on this phone; not uploaded to CareLink',
           ])
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
@@ -348,10 +352,29 @@ class _Intro extends StatelessWidget {
                 ],
               ),
             ),
+          const _PolicyLink(),
         ],
       ),
     );
   }
+}
+
+class _PolicyLink extends StatelessWidget {
+  const _PolicyLink();
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton.icon(
+      key: const ValueKey('health-privacy-policy'),
+      onPressed: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
+      ),
+      icon: const Icon(Icons.privacy_tip_outlined),
+      label: const Text('Privacy policy'),
+    ),
+  );
 }
 
 class _StepsChart extends StatelessWidget {

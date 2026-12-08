@@ -4,6 +4,7 @@ from datetime import datetime, timezone, timedelta, date
 from zoneinfo import ZoneInfo
 from fastapi import FastAPI, Depends, HTTPException, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from sqlalchemy import select, or_
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -12,6 +13,7 @@ from .database import database, User, CaregiverProfile, SessionToken, Connection
 from .schemas import (Registration, Credentials, Profile, CaregiverProfileUpdate, Schedule, StopSchedule,
                       DoseReport, Reading, RequestConnection, Decision, Note, AccountStatus, Assignment,
                       PrescriptionPhoto)
+from .privacy import render_html as privacy_html
 from .prescriptions import gemini_reader, read_prescription, ReaderUnavailable, ReaderFailed
 from .security import password_hash, verify_password, digest, RateLimit
 from .social_auth import register_social_routes
@@ -238,6 +240,11 @@ def create_app(url=None):
         used = len(s.scalars(select(Audit.id).where(
             Audit.actor == u.id, Audit.action == 'prescription.read', Audit.at >= start)).all())
         return {'limit': limit, 'used': used, 'left': max(0, limit - used)}
+
+    @app.get('/privacy', response_class=HTMLResponse, include_in_schema=False)
+    def privacy_policy():
+        """Public privacy policy (Google Play requires a non-PDF web page)."""
+        return HTMLResponse(privacy_html())
 
     @app.get('/prescriptions/quota')
     def prescription_quota(u=Depends(patient), s=Depends(db)):

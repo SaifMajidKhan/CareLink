@@ -87,6 +87,14 @@ Android controls notification delivery; exact timing, reboot behaviour and backg
 - Read only: CareLink never writes to the patient's health apps. The data stays on the phone and is not uploaded or shared with caregivers. Watch readings are labelled as possibly different from a cuff.
 - If Health Connect is missing or needs an update, the screen says so or offers to install it.
 - The plugin is reached through one small interface (`data/health_source.dart`), so the screen is tested with a fake source.
+- Before asking, the screen states what is read, that it stays on the phone, and that it is never sold or used for advertising, with a privacy-policy link. When Health Connect opens CareLink to explain its permissions, the app shows the privacy policy directly.
+
+### Privacy policy
+
+- In the app: **Settings → Privacy policy** and on **Activity & vitals**.
+- Online (use this URL in Play Console): https://carelink-app.blogspot.com/p/carelink-privacy-policy-bodyfont.html
+- The API serves the same text at `/privacy` as a backup. The text lives in `backend/app/privacy.py`; the app copy (`lib/connected/models/privacy_policy.dart`) and the Blogger page must be updated together.
+- Still needed before a Play Store release: in-app account deletion, Gemini paid tier for real patient photos, the Data safety and Health apps declaration forms, and `PRIVACY_CONTACT_EMAIL` on the server.
 
 ### Health readings and caregiver consent
 

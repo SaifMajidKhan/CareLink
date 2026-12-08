@@ -146,6 +146,15 @@ void main() {
     expect(find.text('Open Samsung Health'), findsOneWidget);
   });
 
+  testWidgets('before asking, the screen explains the data use and links the privacy policy', (tester) async {
+    await open(tester, FakeHealthSource(connected: false));
+    expect(find.textContaining('Never sold or used for advertising'), findsOneWidget);
+    expect(find.textContaining('not uploaded'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('health-privacy-policy')));
+    await tester.pumpAndSettle();
+    expect(find.text('CareLink Privacy Policy'), findsOneWidget);
+  });
+
   testWidgets('declining permission keeps the connect button', (tester) async {
     final source = FakeHealthSource(connected: false, allow: false);
     await open(tester, source);
