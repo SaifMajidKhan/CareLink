@@ -40,8 +40,13 @@ class _ReadingsScreenState extends State<ReadingsScreen> {
     try {
       final cache = await widget.store.cached('readings');
       if (mounted) {
+        // Newest measurement first, even when an older reading is added later.
+        final rows = List<dynamic>.from(cache?['data'] ?? [])
+          ..sort(
+            (a, b) => '${b['measured_at']}'.compareTo('${a['measured_at']}'),
+          );
         setState(() {
-          _rows = cache?['data'] ?? [];
+          _rows = rows;
           _updated = cache?['updated'];
           _error = error;
         });

@@ -4,7 +4,7 @@ import '../widgets/care_action_row.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 
-enum PatientSettingsAction { reminders, reconnect, signOut }
+enum PatientSettingsAction { reminders, remindersOff, reconnect, signOut }
 
 class PatientSettingsScreen extends StatelessWidget {
   const PatientSettingsScreen({
@@ -39,6 +39,19 @@ class PatientSettingsScreen extends StatelessWidget {
                     Navigator.pop(context, PatientSettingsAction.reminders),
               ),
               const Divider(),
+              if (remindersEnabled) ...[
+                CareActionRow(
+                  compact: true,
+                  icon: Icons.notifications_off_outlined,
+                  title: 'Turn off reminders',
+                  subtitle: 'Your medicine schedule stays the same.',
+                  onTap: () => Navigator.pop(
+                    context,
+                    PatientSettingsAction.remindersOff,
+                  ),
+                ),
+                const Divider(),
+              ],
               CareActionRow(
                 compact: true,
                 icon: Icons.lock_reset_rounded,

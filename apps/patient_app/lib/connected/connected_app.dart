@@ -41,10 +41,30 @@ class _ConnectedCareLinkAppState extends State<ConnectedCareLinkApp> {
     try {
       final raw = await _secure.read(key: 'carelink_session');
       if (raw != null) _setSession(Map<String, dynamic>.from(jsonDecode(raw)));
+    } on ApiFailure catch (failure) {
+      // For example a portal-only account: explain, and let the person sign out.
+      _error = failure.message;
     } catch (_) {
-      _error = 'Secure sign-in storage could not be read. Restart the app and try again.';
+      _error =
+          'Your saved sign-in could not be read. Restart the app, or sign out and sign in again.';
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _resetSavedSession() async {
+    try {
+      await _secure.delete(key: 'carelink_session');
+    } catch (_) {
+      // Nothing more to clear; the guest screen still lets the person sign in.
+    }
+    if (mounted) {
+      setState(() {
+        _error = null;
+        _session = null;
+        _api = null;
+        _store = null;
+      });
+    }
   }
 
   void _setSession(Map<String, dynamic> data) {
@@ -141,7 +161,26 @@ class _ConnectedCareLinkAppState extends State<ConnectedCareLinkApp> {
     home: _loading
         ? const Scaffold(body: Center(child: CircularProgressIndicator()))
         : _error != null
-        ? Scaffold(body: Center(child: Text(_error!)))
+        ? Scaffold(
+            body: SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_error!, textAlign: TextAlign.center),
+                      const SizedBox(height: 20),
+                      FilledButton(
+                        onPressed: _resetSavedSession,
+                        child: const Text('Sign out and start again'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          )
         : _session == null
         ? Builder(
             builder: (pageContext) => GuestHomeScreen(

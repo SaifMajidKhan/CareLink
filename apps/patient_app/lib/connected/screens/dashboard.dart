@@ -87,8 +87,13 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       await reminders.initialize();
       await _refresh();
       await reminders.handleLaunch();
-    } catch (e) {
-      if (mounted) setState(() => _message = 'Could not restore reminders: $e');
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _message =
+              'Reminders could not be restored. Open Settings → Refresh reminders.',
+        );
+      }
     }
   }
 
@@ -112,8 +117,16 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _refresh();
   }
 
+  bool _refreshAgain = false;
+
   Future<void> _refresh() async {
-    if (_busy) return;
+    if (_busy) {
+      // A refresh is already running (for example the 60-second timer).
+      // Run once more afterwards so a report saved meanwhile appears.
+      _refreshAgain = true;
+      return;
+    }
+    if (!mounted) return;
     setState(() => _busy = true);
     String? message;
     final start = dayKey(DateTime.now().subtract(const Duration(days: 30)));
@@ -172,6 +185,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (_refreshAgain && mounted) {
+      _refreshAgain = false;
+      await _refresh();
+    }
   }
 
   Future<void> _record(Map<String, dynamic> dose, [String? initial]) async {
@@ -214,7 +231,16 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Future<void> _enable() async {
     try {
       final allowed = await reminders.permission();
-      if (!allowed) throw Exception('Allow notifications in Android settings.');
+      if (!allowed) {
+        if (mounted) {
+          setState(
+            () => _message =
+                'Notifications are turned off for CareLink. Open Android Settings → Apps → CareLink → Notifications to allow them, then try again.',
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
       setState(() => _remindersEnabled = true);
       await store.cache('reminders', true);
       await _refresh();
@@ -223,8 +249,30 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           () => _message = 'Reminders scheduled for the next 7 days. Open CareLink regularly to renew them. Android may delay delivery.',
         );
       }
-    } catch (e) {
-      if (mounted) setState(() => _message = e.toString());
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _message = 'Reminders could not be set up. Please try again.',
+        );
+      }
+    }
+  }
+
+  Future<void> _disableReminders() async {
+    try {
+      await reminders.cancelAll();
+      await store.cache('reminders', false);
+      if (!mounted) return;
+      setState(() {
+        _remindersEnabled = false;
+        _message = 'Reminders are off. Your schedule is unchanged.';
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _message = 'Reminders could not be turned off. Please try again.',
+        );
+      }
     }
   }
 
@@ -409,6 +457,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     switch (action) {
       case PatientSettingsAction.reminders:
         await _enable();
+      case PatientSettingsAction.remindersOff:
+        await _disableReminders();
       case PatientSettingsAction.reconnect:
         await widget.onRenew(context);
       case PatientSettingsAction.signOut:

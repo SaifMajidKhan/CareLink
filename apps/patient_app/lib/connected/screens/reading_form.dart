@@ -59,6 +59,24 @@ class _ReadingFormState extends State<ReadingForm> {
     }
   }
 
+  /// Typing-mistake check only (for example 1200 instead of 120).
+  /// It never says whether a value is healthy.
+  String? _unusualValue() {
+    final value = double.tryParse(_value.text) ?? 0;
+    final second = double.tryParse(_second.text) ?? 0;
+    if (_kind == 'blood_pressure') {
+      if (value < 50 || value > 300 || second < 30 || second > 200) {
+        return '${CareFormat.number(value)} / ${CareFormat.number(second)} mmHg';
+      }
+      return null;
+    }
+    final low = _unit == 'mmol/L' ? 1.0 : 20.0;
+    final high = _unit == 'mmol/L' ? 35.0 : 600.0;
+    return value < low || value > high
+        ? '${CareFormat.number(value)} $_unit'
+        : null;
+  }
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     if (_at.isAfter(DateTime.now())) {
@@ -66,6 +84,38 @@ class _ReadingFormState extends State<ReadingForm> {
         () => _error = 'Choose a measurement time that has already happened.',
       );
       return;
+    }
+    if (_kind == 'blood_pressure' &&
+        (double.tryParse(_second.text) ?? 0) >=
+            (double.tryParse(_value.text) ?? 0)) {
+      setState(
+        () => _error =
+            'The top number (systolic) should be higher than the bottom number (diastolic). Check the order.',
+      );
+      return;
+    }
+    final unusual = _unusualValue();
+    if (unusual != null) {
+      final keep = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Check this value'),
+          content: Text(
+            '$unusual is outside the usual range for this kind of reading. It may be a typing mistake. If it is what the device showed, you can save it.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Change value'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Save anyway'),
+            ),
+          ],
+        ),
+      );
+      if (keep != true || !mounted) return;
     }
     setState(() {
       _busy = true;

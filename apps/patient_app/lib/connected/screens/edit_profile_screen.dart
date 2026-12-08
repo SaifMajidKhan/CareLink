@@ -27,7 +27,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   void initState() {
     super.initState();
     _name = TextEditingController(text: widget.profile['name']);
-    _condition = widget.profile['condition'] ?? '';
+    final condition = '${widget.profile['condition'] ?? ''}';
+    // Unknown values would crash the dropdown, so fall back to "Not specified".
+    _condition = const ['', 'hypertension', 'diabetes', 'both'].contains(condition)
+        ? condition
+        : '';
   }
 
   @override

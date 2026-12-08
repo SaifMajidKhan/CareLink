@@ -129,7 +129,8 @@ class ConnectedDoseCard extends StatelessWidget {
               label: Text(report == null ? 'Record dose' : 'Correct report'),
             ),
           ],
-          if (report == null && onSnooze != null) ...[
+          // Snoozing only makes sense once the dose time has arrived.
+          if (report == null && canReport && onSnooze != null) ...[
             const SizedBox(height: 6),
             TextButton.icon(
               onPressed: onSnooze,
