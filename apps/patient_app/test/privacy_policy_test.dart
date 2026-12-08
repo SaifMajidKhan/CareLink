@@ -3,6 +3,7 @@ import 'package:carelink_patient/connected/models/privacy_policy.dart';
 import 'package:carelink_patient/connected/screens/privacy_policy_screen.dart';
 import 'package:carelink_patient/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -26,7 +27,15 @@ void main() {
     expect(privacyRoute, '/privacy');
   });
 
-  testWidgets('the in-app policy shows every section and the online link', (tester) async {
+  testWidgets('the in-app policy shows every section and opens the online copy', (tester) async {
+    final opened = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('carelink/links'),
+      (call) async {
+        opened.add((call.arguments as Map)['url'] as String);
+        return true;
+      },
+    );
     await tester.pumpWidget(
       MaterialApp(theme: AppTheme.light, home: const PrivacyPolicyScreen()),
     );
@@ -34,8 +43,13 @@ void main() {
     expect(find.text('CareLink Privacy Policy'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Health Connect data'), 300);
     expect(find.text('Health Connect data'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text(AppConfig.privacyPolicyUrl), 300);
-    expect(find.text(AppConfig.privacyPolicyUrl), findsOneWidget);
+    final online = find.byKey(const ValueKey('privacy-online'));
+    await tester.scrollUntilVisible(online, 300);
+    expect(find.text('View online version'), findsOneWidget);
+    expect(find.text(AppConfig.privacyPolicyUrl), findsNothing); // No long link on screen.
+    await tester.tap(online);
+    await tester.pumpAndSettle();
+    expect(opened, [AppConfig.privacyPolicyUrl]);
   });
 
   testWidgets('opened from Health Connect, the policy has a close button', (tester) async {

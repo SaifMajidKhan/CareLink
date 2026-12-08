@@ -92,7 +92,7 @@ Android controls notification delivery; exact timing, reboot behaviour and backg
 ### Privacy policy
 
 - In the app: **Settings → Privacy policy** and on **Activity & vitals**.
-- Online (use this URL in Play Console): https://carelink-app.blogspot.com/p/carelink-privacy-policy-bodyfont.html
+- Online (use this URL in Play Console): https://carelink-app.blogspot.com/p/privacy.html
 - The API serves the same text at `/privacy` as a backup. The text lives in `backend/app/privacy.py`; the app copy (`lib/connected/models/privacy_policy.dart`) and the Blogger page must be updated together.
 - Still needed before a Play Store release: in-app account deletion, Gemini paid tier for real patient photos, the Data safety and Health apps declaration forms, and `PRIVACY_CONTACT_EMAIL` on the server.
 

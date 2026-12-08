@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../config/app_config.dart';
+import '../data/links.dart';
 import '../models/privacy_policy.dart';
 import '../widgets/care_card.dart';
 
@@ -52,12 +53,28 @@ class PrivacyPolicyScreen extends StatelessWidget {
                 ),
               ),
             ),
-          Text('Online copy of this policy:', style: text.bodySmall),
-          const SelectableText(AppConfig.privacyPolicyUrl),
+          Center(
+            child: TextButton.icon(
+              key: const ValueKey('privacy-online'),
+              onPressed: () => _openOnline(context),
+              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              label: const Text('View online version'),
+            ),
+          ),
         ],
       ),
     );
   }
+}
+
+/// Opens the public copy in the browser; if that fails, copies the link.
+Future<void> _openOnline(BuildContext context) async {
+  final messenger = ScaffoldMessenger.of(context);
+  if (await openLink(AppConfig.privacyPolicyUrl)) return;
+  await Clipboard.setData(const ClipboardData(text: AppConfig.privacyPolicyUrl));
+  messenger.showSnackBar(
+    const SnackBar(content: Text('Could not open the browser. Link copied.')),
+  );
 }
 
 /// A minimal app that shows only the policy, used when Health Connect opens

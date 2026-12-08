@@ -7,7 +7,7 @@ class AppConfig {
   /// Public privacy policy: the always-online copy used in the Play Console.
   /// The API serves the same text at '$apiBase/privacy' as a backup.
   static const privacyPolicyUrl =
-      'https://carelink-app.blogspot.com/p/carelink-privacy-policy-bodyfont.html';
+      'https://carelink-app.blogspot.com/p/privacy.html';
   static const callbackScheme = 'carelink';
   static const callbackHost = 'auth';
   static const callbackPath = '/callback';
