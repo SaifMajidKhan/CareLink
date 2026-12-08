@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/api_client.dart';
 import '../models/patient_code.dart';
+import '../utils/care_format.dart';
 import '../widgets/care_action_row.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
@@ -29,6 +32,9 @@ class CaregiverHomeScreen extends StatefulWidget {
 
 class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   List<Map<String, dynamic>> _connections = [];
+  List<Map<String, dynamic>> _alerts = [];
+  final _seenAlerts = <String>{};
+  Timer? _alertTimer;
   bool _loading = false, _signingOut = false;
   ApiFailure? _error;
   String get _name => '${widget.user['name'] ?? 'CareLink caregiver'}';
@@ -37,7 +43,85 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   void initState() {
     super.initState();
     _load();
+    // Important-medicine alerts are checked every minute while open.
+    _alertTimer = Timer.periodic(const Duration(minutes: 1), (_) => _loadAlerts());
   }
+
+  @override
+  void dispose() {
+    _alertTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadAlerts() async {
+    try {
+      final result = await widget.api.call('GET', '/caregiver/alerts');
+      if (!mounted || result is! List) return;
+      final alerts = result.whereType<Map<String, dynamic>>().toList();
+      final fresh = alerts.where((a) => !_seenAlerts.contains('${a['key']}')).toList();
+      final firstLoad = _seenAlerts.isEmpty && _alerts.isEmpty;
+      _seenAlerts.addAll(alerts.map((a) => '${a['key']}'));
+      setState(() => _alerts = alerts);
+      if (fresh.isNotEmpty && !firstLoad) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(_alertTitle(fresh.first))));
+      }
+    } catch (_) {
+      // Alerts are extra information; the connection list still works.
+    }
+  }
+
+  String _alertTitle(Map<String, dynamic> alert) {
+    final when = CareFormat.stamp('${alert['scheduled_at']}');
+    return alert['reason'] == 'skipped'
+        ? '${alert['patient_name']} reported ${alert['medicine']} as skipped ($when)'
+        : '${alert['patient_name']}\'s ${alert['medicine']} is not confirmed yet ($when)';
+  }
+
+  Widget _alertsCard() => CareCard(
+    key: const ValueKey('caregiver-alerts'),
+    color: const Color(0xFFFFFBEB),
+    borderColor: const Color(0xFFF59E0B),
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.notifications_active_outlined, color: Color(0xFFB45309)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Needs attention (${_alerts.length})',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+          ],
+        ),
+        for (final alert in _alerts)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.star_rounded, color: Color(0xFFD97706)),
+            title: Text(_alertTitle(alert)),
+            subtitle: Text(
+              alert['patient_last_update'] == null
+                  ? 'No uploads from their phone yet.'
+                  : '${CareFormat.updated('${alert['patient_last_update']}').replaceFirst('Updated', 'Last update from their phone')}. They may have taken it offline.',
+            ),
+            onTap: () {
+              final id = PatientCode.fromInput('${alert['patient_id']}');
+              if (id != null) _openPatient(id, '${alert['patient_name']}');
+            },
+          ),
+        Text(
+          'Important medicines chosen by the patient. Call or message them to check.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 6),
+      ],
+    ),
+  );
 
   Future<void> _load() async {
     if (_loading) return;
@@ -67,6 +151,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+    await _loadAlerts();
   }
 
   Future<void> _addPatient() async {
@@ -231,6 +316,10 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
           children: [
+            if (_alerts.isNotEmpty) ...[
+              _alertsCard(),
+              const SizedBox(height: 12),
+            ],
             CareCard(
               padding: EdgeInsets.zero,
               child: CareActionRow(

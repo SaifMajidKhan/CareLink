@@ -109,6 +109,36 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
     if (mounted && _error == null) await _load();
   }
 
+  Future<void> _setImportant(dynamic row, bool value) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.api.call('POST', '/schedules/${row['id']}/important', {
+        'important': value,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                value
+                    ? '${row['name']} is important. Your caregivers will be alerted if a dose is not confirmed.'
+                    : '${row['name']} is no longer marked important.',
+              ),
+            ),
+          );
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (mounted && _error == null) await _load();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -145,10 +175,38 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    row['name'],
-                    style: Theme.of(context).textTheme.titleLarge,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          row['name'],
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        key: ValueKey('important-${row['id']}'),
+                        tooltip: row['important'] == true
+                            ? 'Important: caregivers are alerted. Tap to turn off.'
+                            : 'Mark as important medicine',
+                        onPressed: _busy
+                            ? null
+                            : () => _setImportant(row, row['important'] != true),
+                        icon: Icon(
+                          row['important'] == true
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          color: row['important'] == true
+                              ? const Color(0xFFD97706)
+                              : null,
+                        ),
+                      ),
+                    ],
                   ),
+                  if (row['important'] == true)
+                    Text(
+                      'Important · caregivers are alerted if a dose is not confirmed',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   const SizedBox(height: 8),
                   Text(row['instructions']),
                   const SizedBox(height: 16),

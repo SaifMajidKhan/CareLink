@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from .database import database, User, CaregiverProfile, SessionToken, Connection, Record, Audit
 from .schemas import (Registration, Credentials, Profile, CaregiverProfileUpdate, Schedule, StopSchedule,
                       DoseReport, Reading, RequestConnection, Decision, Note, AccountStatus, Assignment,
-                      PrescriptionPhoto)
+                      PrescriptionPhoto, ImportantFlag)
 from .privacy import render_html as privacy_html
 from .prescriptions import gemini_reader, read_prescription, ReaderUnavailable, ReaderFailed
 from .security import password_hash, verify_password, digest, RateLimit
@@ -171,10 +171,7 @@ def create_app(url=None):
         body['end'] = data.end.isoformat(); row.body = json.dumps(body); row.version += 1
         s.commit(); return unpack(row)
 
-    @app.get('/patients/{patient_id}/doses')
-    def doses(patient_id: str, start: date, end: date, u=Depends(user), s=Depends(db)):
-        connection_access(s, u, patient_id)
-        if end < start or (end-start).days > 90: raise HTTPException(422, 'Choose at most 90 days')
+    def build_doses(s, patient_id, start, end):
         schedules = s.scalars(select(Record).where(Record.owner == patient_id, Record.kind == 'schedule')).all()
         reports = {r.key: unpack(r) for r in s.scalars(select(Record).where(Record.owner == patient_id, Record.kind == 'report'))}
         result = []
@@ -189,10 +186,61 @@ def create_app(url=None):
                     report = reports.get(key)
                     result.append({'key': key, 'schedule_id': row.id, 'day': str(day), 'time': clock,
                         'name': schedule['name'], 'instructions': schedule['instructions'], 'timezone': schedule['timezone'],
+                        'important': bool(schedule.get('important')),
                         'scheduled_at': at.isoformat(), 'report': report,
                         'status': report['outcome'] if report else ('upcoming' if at > datetime.now(timezone.utc) else 'not_confirmed')})
                 day += timedelta(days=1)
         return sorted(result, key=lambda d: datetime.fromisoformat(d['scheduled_at']))
+
+    @app.get('/patients/{patient_id}/doses')
+    def doses(patient_id: str, start: date, end: date, u=Depends(user), s=Depends(db)):
+        connection_access(s, u, patient_id)
+        if end < start or (end-start).days > 90: raise HTTPException(422, 'Choose at most 90 days')
+        return build_doses(s, patient_id, start, end)
+
+    @app.post('/schedules/{schedule_id}/important')
+    def mark_important(schedule_id: str, data: ImportantFlag, u=Depends(patient), s=Depends(db)):
+        """The patient decides which medicines alert their approved caregivers."""
+        row = s.get(Record, schedule_id)
+        if not row or row.owner != u.id or row.kind != 'schedule': raise HTTPException(404, 'Schedule not found')
+        body = json.loads(row.body)
+        audit(s, u, 'schedule.important', row.id, row.body)
+        body['important'] = data.important; row.body = json.dumps(body); row.version += 1
+        s.commit(); return unpack(row)
+
+    @app.get('/caregiver/alerts')
+    def caregiver_alerts(u=Depends(caregiver), s=Depends(db)):
+        """Important doses that need attention, for patients who approved this caregiver.
+
+        A dose is listed when it was reported skipped, or when it is still not
+        confirmed ALERT_AFTER_MINUTES after its time. "Not confirmed" is not
+        "missed": the patient may have taken it offline, so the patient's last
+        upload time is included.
+        """
+        grace = timedelta(minutes=int(os.getenv('ALERT_AFTER_MINUTES', '60')))
+        current = datetime.now(timezone.utc)
+        today = datetime.now(ZoneInfo('Asia/Karachi')).date()
+        alerts = []
+        rows = s.scalars(select(Connection).where(Connection.caregiver == u.id, Connection.state == 'active')).all()
+        for connection in rows:
+            account = s.get(User, connection.patient)
+            last = s.scalar(select(Audit.at).where(Audit.actor == connection.patient).order_by(Audit.at.desc()).limit(1))
+            for dose in build_doses(s, connection.patient, today - timedelta(days=1), today):
+                if not dose['important']:
+                    continue
+                at = datetime.fromisoformat(dose['scheduled_at'])
+                if current - at > timedelta(hours=24):
+                    continue
+                if dose['status'] == 'skipped':
+                    reason = 'skipped'
+                elif dose['status'] == 'not_confirmed' and current - at >= grace:
+                    reason = 'not_confirmed'
+                else:
+                    continue
+                alerts.append({'key': dose['key'], 'patient_id': connection.patient, 'patient_name': account.name,
+                               'medicine': dose['name'], 'scheduled_at': dose['scheduled_at'], 'reason': reason,
+                               'patient_last_update': last})
+        return sorted(alerts, key=lambda a: a['scheduled_at'], reverse=True)
 
     @app.post('/reports')
     def save_report(data: DoseReport, u=Depends(patient), s=Depends(db)):

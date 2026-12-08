@@ -24,6 +24,7 @@ class _ScheduleFormState extends State<ScheduleForm> {
   DateTime _start = DateTime.now();
   DateTime? _end;
   bool _busy = false;
+  bool _important = false;
   String? _error;
 
   @override
@@ -149,6 +150,7 @@ class _ScheduleFormState extends State<ScheduleForm> {
         'start': dayKey(_start),
         'end': _end == null ? null : dayKey(_end!),
         'timezone': _zone.text.trim(),
+        'important': _important,
       });
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
@@ -294,6 +296,20 @@ class _ScheduleFormState extends State<ScheduleForm> {
                       child: const Text('Keep this schedule ongoing'),
                     ),
                 ],
+              ),
+            ),
+            const CareSectionHeading('Caregiver alerts'),
+            CareCard(
+              padding: EdgeInsets.zero,
+              child: SwitchListTile(
+                key: const ValueKey('schedule-important'),
+                value: _important,
+                onChanged: _busy ? null : (value) => setState(() => _important = value),
+                secondary: const Icon(Icons.star_outline_rounded),
+                title: const Text('Important medicine'),
+                subtitle: const Text(
+                  'If a dose is not confirmed within 1 hour, or you report it skipped, your approved caregivers are alerted.',
+                ),
               ),
             ),
             if (_error != null) ...[

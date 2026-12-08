@@ -47,6 +47,9 @@ class Schedule(BaseModel):
     start: date
     end: date | None = None
     timezone: str = 'Asia/Karachi'
+    # Important medicine: approved caregivers are alerted if a dose is not
+    # confirmed in time or is reported skipped. Set by the patient.
+    important: bool = False
     @field_validator('times')
     @classmethod
     def times_valid(cls, values):
@@ -126,3 +129,7 @@ class PrescriptionPhoto(BaseModel):
     """A prescription photo sent for reading. The photo is not stored."""
     image_base64: str = Field(min_length=100, max_length=12_000_000)
     mime_type: Literal['image/jpeg', 'image/png', 'image/webp'] = 'image/jpeg'
+
+
+class ImportantFlag(BaseModel):
+    important: bool

@@ -49,9 +49,24 @@ class ConnectedDoseCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${dose['name']}',
-                      style: Theme.of(context).textTheme.titleLarge,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '${dose['name']}',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                        if (dose['important'] == true) ...[
+                          const SizedBox(width: 6),
+                          const Icon(
+                            Icons.star_rounded,
+                            size: 20,
+                            color: Color(0xFFD97706),
+                            semanticLabel: 'Important medicine',
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 4),
                     if ('${dose['instructions'] ?? ''}'.trim().isNotEmpty)
