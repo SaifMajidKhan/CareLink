@@ -57,6 +57,7 @@ class _CareScreenState extends State<CareScreen> {
   }
 
   Future<void> _act(dynamic row, String action) async {
+    final clinic = row['caregiver_clinic_name'];
     final title = action == 'accept'
         ? 'Connect with ${row['caregiver_name']}?'
         : action == 'decline'
@@ -71,7 +72,21 @@ class _CareScreenState extends State<CareScreen> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(title),
-        content: SingleChildScrollView(child: Text(explanation)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (action == 'accept' &&
+                  clinic is String &&
+                  clinic.isNotEmpty) ...[
+                Text(clinic, style: Theme.of(dialog).textTheme.titleMedium),
+                const SizedBox(height: 8),
+              ],
+              Text(explanation),
+            ],
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),

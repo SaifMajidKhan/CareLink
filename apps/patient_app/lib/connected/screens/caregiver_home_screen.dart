@@ -6,6 +6,7 @@ import '../widgets/care_action_row.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import 'caregiver_patient_screen.dart';
+import 'caregiver_profile_screen.dart';
 import 'patient_request_screen.dart';
 
 class CaregiverHomeScreen extends StatefulWidget {
@@ -30,6 +31,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   List<Map<String, dynamic>> _connections = [];
   bool _loading = false, _signingOut = false;
   ApiFailure? _error;
+  String get _name => '${widget.user['name'] ?? 'CareLink caregiver'}';
 
   @override
   void initState() {
@@ -92,6 +94,18 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
     if (mounted) await _load();
   }
 
+  void _openProfile() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CaregiverProfileScreen(
+          api: widget.api,
+          name: _name,
+          onRenew: widget.onRenew,
+        ),
+      ),
+    );
+  }
+
   Future<void> _signOut() async {
     if (_signingOut) return;
     final confirmed = await showDialog<bool>(
@@ -152,10 +166,45 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
     );
   }
 
+  Widget _patientGroup({
+    required String title,
+    required List<Map<String, dynamic>> rows,
+    required IconData emptyIcon,
+    required String emptyTitle,
+    required String emptyMessage,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      CareSectionHeading('$title (${rows.length})'),
+      CareCard(
+        padding: EdgeInsets.zero,
+        child: rows.isEmpty
+            ? CareActionRow(
+                compact: true,
+                icon: emptyIcon,
+                title: emptyTitle,
+                subtitle: emptyMessage,
+                onTap: null,
+              )
+            : Column(
+                children: [
+                  for (var i = 0; i < rows.length; i++) ...[
+                    if (i > 0) const Divider(),
+                    _patient(rows[i]),
+                  ],
+                ],
+              ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
-    final open = _connections
-        .where((row) => row['state'] == 'active' || row['state'] == 'pending')
+    final connected = _connections
+        .where((row) => row['state'] == 'active')
+        .toList();
+    final pending = _connections
+        .where((row) => row['state'] == 'pending')
         .toList();
     final past = _connections
         .where((row) => row['state'] != 'active' && row['state'] != 'pending')
@@ -182,21 +231,23 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
           children: [
+            CareCard(
+              padding: EdgeInsets.zero,
+              child: CareActionRow(
+                compact: true,
+                icon: Icons.badge_outlined,
+                title: 'Your profile',
+                subtitle: _name,
+                onTap: _signingOut ? null : _openProfile,
+              ),
+            ),
+            const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: _signingOut || _error?.status == 401
                   ? null
                   : _addPatient,
               icon: const Icon(Icons.person_add_alt_1_outlined),
               label: const Text('Add a patient'),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Scan a patient’s QR code or enter their ID to request access.',
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Your patients',
-              style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 8),
             if (_loading) const LinearProgressIndicator(),
@@ -217,18 +268,27 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                   _error!.status == 401 ? 'Sign in again' : 'Try again',
                 ),
               ),
-            ] else if (!_loading && open.isEmpty)
-              const Text('No active connections or pending requests yet.'),
-            for (final row in open)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: CareCard(padding: EdgeInsets.zero, child: _patient(row)),
+            ] else if (!_loading || _connections.isNotEmpty) ...[
+              _patientGroup(
+                title: 'Connected patients',
+                rows: connected,
+                emptyIcon: Icons.people_outline,
+                emptyTitle: 'No connected patients yet',
+                emptyMessage: 'Approved patients appear here. Tap their name to view shared updates.',
               ),
-            if (past.isNotEmpty)
-              ExpansionTile(
-                title: const Text('Past requests'),
-                children: past.map(_patient).toList(),
+              _patientGroup(
+                title: 'Pending requests',
+                rows: pending,
+                emptyIcon: Icons.hourglass_empty,
+                emptyTitle: 'No pending requests',
+                emptyMessage: 'To send a request, tap Add a patient and scan their QR code or enter their patient ID.',
               ),
+              if (past.isNotEmpty)
+                ExpansionTile(
+                  title: const Text('Past requests'),
+                  children: past.map(_patient).toList(),
+                ),
+            ],
           ],
         ),
       ),

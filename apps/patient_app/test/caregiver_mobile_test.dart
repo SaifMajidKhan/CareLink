@@ -12,11 +12,18 @@ const patientId = 'CL-0123456789ABCDEF';
 class CaregiverApi extends ApiClient {
   CaregiverApi() : super('https://caregiver.example.test');
   final requests = <Map<String, dynamic>>[];
+  String clinicName = '';
   String state = 'pending';
   int doseReads = 0;
 
   @override
   Future<dynamic> call(String method, String path, [Object? body]) async {
+    if (path == '/me/caregiver-profile') {
+      if (method == 'PUT') {
+        clinicName = (body! as Map)['clinic_name'] as String;
+      }
+      return {'clinic_name': clinicName};
+    }
     if (method == 'POST' && path == '/connections') {
       requests.add(Map<String, dynamic>.from(body! as Map));
       return {'state': 'pending'};
@@ -121,6 +128,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Pending requests (1)'), findsOneWidget);
+    expect(find.text('Connected patients (0)'), findsOneWidget);
     expect(find.text('Waiting for patient approval'), findsOneWidget);
     await tester.tap(find.text('Amina'));
     await tester.pumpAndSettle();
@@ -129,6 +138,8 @@ void main() {
     api.state = 'active';
     await tester.tap(find.byTooltip('Refresh connections'));
     await tester.pumpAndSettle();
+    expect(find.text('Connected patients (1)'), findsOneWidget);
+    expect(find.text('Pending requests (0)'), findsOneWidget);
     await tester.tap(find.text('Amina'));
     await tester.pumpAndSettle();
     expect(find.text('Medicine UI'), findsOneWidget);
@@ -142,5 +153,45 @@ void main() {
     expect(api.doseReads, 2);
     expect(find.text('Medicine UI'), findsNothing);
     expect(find.textContaining('connection has ended'), findsOneWidget);
+  });
+
+  testWidgets('caregiver can set or clear their clinic from the profile', (
+    tester,
+  ) async {
+    final api = CaregiverApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CaregiverHomeScreen(
+          api: api,
+          user: const {
+            'id': 'test-caregiver',
+            'role': 'caregiver',
+            'name': 'Dr. Mariam Khan',
+          },
+          onLogout: () async {},
+          onRenew: (_) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Your profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dr. Mariam Khan'), findsOneWidget);
+    expect(find.text('Hospital or clinic'), findsOneWidget);
+    final field = find.byKey(const ValueKey('caregiver-clinic-name'));
+    await tester.enterText(field, '  City Medical Clinic  ');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(api.clinicName, 'City Medical Clinic');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Your profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('City Medical Clinic'), findsOneWidget);
+    await tester.enterText(field, '');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(api.clinicName, isEmpty);
   });
 }

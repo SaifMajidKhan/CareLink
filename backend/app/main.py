@@ -5,9 +5,11 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI, Depends, HTTPException, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, or_
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
-from .database import database, User, SessionToken, Connection, Record, Audit
-from .schemas import (Registration, Credentials, Profile, Schedule, StopSchedule,
+from .database import database, User, CaregiverProfile, SessionToken, Connection, Record, Audit
+from .schemas import (Registration, Credentials, Profile, CaregiverProfileUpdate, Schedule, StopSchedule,
                       DoseReport, Reading, RequestConnection, Decision, Note, AccountStatus, Assignment)
 from .security import password_hash, verify_password, digest, RateLimit
 from .social_auth import register_social_routes
@@ -41,6 +43,11 @@ def create_app(url=None):
 
     def patient(u=Depends(user)):
         if u.role != 'patient': raise HTTPException(403, 'Only patients can change their records')
+        return u
+
+    def caregiver(u=Depends(user)):
+        if u.role != 'caregiver':
+            raise HTTPException(403, 'Caregiver account required')
         return u
 
     def admin(u=Depends(user)):
@@ -113,6 +120,23 @@ def create_app(url=None):
         u.name, u.condition = data.name.strip(), data.condition
         s.commit()
         return public(u)
+
+    @app.get('/me/caregiver-profile')
+    def caregiver_profile(u=Depends(caregiver), s=Depends(db)):
+        profile = s.get(CaregiverProfile, u.id)
+        return {'clinic_name': profile.clinic_name if profile else ''}
+
+    @app.put('/me/caregiver-profile')
+    def save_caregiver_profile(data: CaregiverProfileUpdate, u=Depends(caregiver), s=Depends(db)):
+        insert = sqlite_insert if s.get_bind().dialect.name == 'sqlite' else postgres_insert
+        change = insert(CaregiverProfile).values(user_id=u.id, clinic_name=data.clinic_name)
+        s.execute(change.on_conflict_do_update(
+            index_elements=[CaregiverProfile.user_id],
+            set_={'clinic_name': change.excluded.clinic_name},
+        ))
+        audit(s, u, 'caregiver_profile.update', u.id)
+        s.commit()
+        return {'clinic_name': data.clinic_name}
 
     @app.get('/patients/{patient_id}/schedules')
     def schedules(patient_id: str, u=Depends(user), s=Depends(db)):
@@ -193,7 +217,9 @@ def create_app(url=None):
     @app.get('/patients/{patient_id}/readings')
     def readings(patient_id: str, u=Depends(user), s=Depends(db)):
         connection_access(s, u, patient_id)
-        return [unpack(r) for r in s.scalars(select(Record).where(Record.owner == patient_id, Record.kind == 'reading').order_by(Record.created.desc()))]
+        rows = [unpack(r) for r in s.scalars(select(Record).where(Record.owner == patient_id, Record.kind == 'reading'))]
+        # Newest measurement first, even when an older reading is entered later.
+        return sorted(rows, key=lambda r: datetime.fromisoformat(r['measured_at']), reverse=True)
 
     @app.post('/readings', status_code=201)
     def add_reading(data: Reading, u=Depends(patient), s=Depends(db)):
@@ -202,14 +228,25 @@ def create_app(url=None):
 
     @app.get('/connections')
     def connections(u=Depends(user), s=Depends(db)):
-        rows = s.scalars(select(Connection).where(or_(Connection.patient == u.id, Connection.caregiver == u.id))).all()
-        return [dict(id=r.id, patient=r.patient, caregiver=r.caregiver, state=r.state,
-                     patient_name=s.get(User,r.patient).name, caregiver_name=s.get(User,r.caregiver).name,
-                     caregiver_role=s.get(User,r.caregiver).role) for r in rows]
+        rows = s.execute(
+            select(Connection, CaregiverProfile.clinic_name)
+            .outerjoin(CaregiverProfile, CaregiverProfile.user_id == Connection.caregiver)
+            .where(or_(Connection.patient == u.id, Connection.caregiver == u.id))
+        ).all()
+        result = []
+        for row, clinic_name in rows:
+            patient_account = s.get(User, row.patient)
+            caregiver_account = s.get(User, row.caregiver)
+            result.append(dict(
+                id=row.id, patient=row.patient, caregiver=row.caregiver, state=row.state,
+                patient_name=patient_account.name, caregiver_name=caregiver_account.name,
+                caregiver_role=caregiver_account.role,
+                caregiver_clinic_name=(clinic_name or None) if row.state in ('pending', 'active') else None,
+            ))
+        return result
 
     @app.post('/connections', status_code=201)
-    def request_connection(data: RequestConnection, u=Depends(user), s=Depends(db)):
-        if u.role != 'caregiver': raise HTTPException(403, 'Caregiver account required')
+    def request_connection(data: RequestConnection, u=Depends(caregiver), s=Depends(db)):
         limiter.check(('connection', u.id), 10)
         p = s.get(User, data.patient_id.removeprefix('carelink:patient:'))
         if not p or p.role != 'patient': raise HTTPException(404, 'Patient ID not found')

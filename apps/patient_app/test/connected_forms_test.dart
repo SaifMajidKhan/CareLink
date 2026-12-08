@@ -37,10 +37,25 @@ void main() {
   ) async {
     final api = UiApi()
       ..connections = [
-        {'id': 'care-ui', 'caregiver_name': 'Mariam Khan', 'state': 'pending'},
+        {
+          'id': 'care-ui',
+          'caregiver_name': 'Mariam Khan',
+          'caregiver_clinic_name': 'City Medical Clinic',
+          'state': 'pending',
+        },
       ];
     await open(tester, CareScreen(api: api));
+    final clinic = find.text('City Medical Clinic');
+    expect(clinic, findsOneWidget);
+    expect(
+      tester.getTopLeft(clinic).dy,
+      greaterThan(tester.getTopLeft(find.text('Mariam Khan')).dy),
+    );
     await uiPress(tester, find.text('Review request'));
+    expect(
+      find.descendant(of: find.byType(AlertDialog), matching: clinic),
+      findsOneWidget,
+    );
     expect(
       find.textContaining('They cannot change your medicines or reports.'),
       findsOneWidget,

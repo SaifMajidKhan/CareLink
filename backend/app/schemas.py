@@ -32,6 +32,14 @@ class Profile(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     condition: Literal['', 'hypertension', 'diabetes', 'both'] = ''
 
+class CaregiverProfileUpdate(BaseModel):
+    clinic_name: str = Field(max_length=120)
+
+    @field_validator('clinic_name', mode='before')
+    @classmethod
+    def normalize_clinic_name(cls, value):
+        return ' '.join(value.split()) if isinstance(value, str) else value
+
 class Schedule(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     instructions: str = Field(min_length=1, max_length=300)

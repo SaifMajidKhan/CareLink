@@ -54,6 +54,42 @@ def test_full_consent_reporting_and_revocation(tmp_path):
     assert c.get(f'/connections/{cid2}/notes',headers=cg).json()==[]
     assert c.get(f'/connections/{cid}/notes',headers=cg).status_code==403
 
+def test_caregiver_clinic_is_shared_on_current_requests(tmp_path):
+    c = setup(tmp_path)
+    patient, patient_id = register(c, 'patient@example.test')
+    caregiver, _ = register(c, 'doctor@example.test', 'caregiver')
+    other, _ = register(c, 'other@example.test', 'caregiver')
+    profile_path = '/me/caregiver-profile'
+    clinic = {'clinic_name': 'City Medical Clinic'}
+
+    assert c.get(profile_path, headers=caregiver).json() == {'clinic_name': ''}
+    assert c.get(profile_path, headers=patient).status_code == 403
+    assert c.put(profile_path, headers=patient, json=clinic).status_code == 403
+    assert c.put(profile_path, headers=caregiver, json={'clinic_name': 'x' * 121}).status_code == 422
+
+    request = c.post('/connections', headers=caregiver, json={'patient_id': patient_id})
+    assert request.status_code == 201
+    connection_path = '/connections/' + request.json()['id']
+    assert c.get('/connections', headers=patient).json()[0]['caregiver_clinic_name'] is None
+
+    saved = c.put(profile_path, headers=caregiver, json={'clinic_name': '  City  Medical Clinic  '})
+    assert saved.status_code == 200
+    assert saved.json() == clinic
+    assert c.get(profile_path, headers=caregiver).json() == clinic
+    assert c.get(profile_path, headers=other).json() == {'clinic_name': ''}
+    assert c.get('/connections', headers=other).json() == []
+    pending = c.get('/connections', headers=patient).json()[0]
+    assert pending['state'] == 'pending'
+    assert pending['caregiver_clinic_name'] == clinic['clinic_name']
+
+    assert c.post(connection_path, headers=patient, json={'action': 'accept'}).status_code == 200
+    assert c.get('/connections', headers=patient).json()[0]['caregiver_clinic_name'] == clinic['clinic_name']
+    assert c.put(profile_path, headers=caregiver, json={'clinic_name': ''}).status_code == 200
+    assert c.get('/connections', headers=patient).json()[0]['caregiver_clinic_name'] is None
+    assert c.put(profile_path, headers=caregiver, json=clinic).status_code == 200
+    assert c.post(connection_path, headers=patient, json={'action': 'remove'}).status_code == 200
+    assert c.get('/connections', headers=patient).json()[0]['caregiver_clinic_name'] is None
+
 def test_conflicts_corrections_and_audit(tmp_path):
     c=setup(tmp_path);p,pid=register(c,'p@example.test');sc,today=schedule(c,p)
     body=report(sc['id'],today)
@@ -87,6 +123,11 @@ def test_readings_and_summary_do_not_infer_skips(tmp_path):
     reading={'kind':'blood_pressure','value':120,'secondary':80,'unit':'mmHg','measured_at':datetime.now(timezone.utc).isoformat()}
     assert c.post('/readings',headers=p,json=reading).status_code==201
     assert c.post('/readings',headers=p,json=dict(reading,secondary=130)).status_code==422
+    # A reading measured earlier but entered later is listed after the newer one.
+    older=dict(reading,value=130,measured_at=(datetime.now(timezone.utc)-timedelta(days=2)).isoformat())
+    assert c.post('/readings',headers=p,json=older).status_code==201
+    listed=c.get(f'/patients/{pid}/readings',headers=p).json()
+    assert [r['value'] for r in listed]==[120,130]
     summary=c.get(f'/patients/{pid}/summary?start={today}&end={today}',headers=p).json()
     assert summary['skipped']==0
     assert summary['ml']['status']=='not_deployed'

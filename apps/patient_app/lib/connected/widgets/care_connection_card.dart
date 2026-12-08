@@ -21,6 +21,7 @@ class CareConnectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = connection['state'];
     final name = '${connection['caregiver_name']}';
+    final clinic = connection['caregiver_clinic_name'];
     final pending = state == 'pending', active = state == 'active';
     final status = pending
         ? 'Waiting for your approval'
@@ -52,6 +53,11 @@ class CareConnectionCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(name, style: Theme.of(context).textTheme.titleMedium),
+                    if (clinic is String && clinic.isNotEmpty)
+                      Text(
+                        clinic,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
                     const SizedBox(height: 4),
                     Text(
                       status,

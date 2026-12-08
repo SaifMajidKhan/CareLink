@@ -1,6 +1,6 @@
 """PostgreSQL in deployment; isolated SQLite database for local demonstrations."""
 import os
-from sqlalchemy import create_engine, String, Text, Integer, UniqueConstraint
+from sqlalchemy import create_engine, String, Text, Integer, UniqueConstraint, ForeignKey
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -19,6 +19,13 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(20))
     condition: Mapped[str] = mapped_column(String(40), default='')
     enabled: Mapped[int] = mapped_column(Integer, default=1)
+
+class CaregiverProfile(Base):
+    __tablename__ = 'caregiver_profiles'
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey('users.id', ondelete='CASCADE'), primary_key=True
+    )
+    clinic_name: Mapped[str] = mapped_column(String(120))
 
 class SessionToken(Base):
     __tablename__ = 'sessions'
