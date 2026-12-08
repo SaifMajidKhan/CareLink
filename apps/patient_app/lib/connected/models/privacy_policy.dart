@@ -10,7 +10,7 @@ const privacyRoute = '/privacy';
 
 const privacySections = <(String, List<String>)>[
   ("Who we are", [
-    "CareLink is a medication-reporting and care-coordination app for people managing hypertension or diabetes and the caregivers they choose. It is developed as a Final Year Project by students of Riphah International University, Islamabad, Pakistan.",
+    "CareLink is a medication-reporting and care-coordination app for people managing hypertension or diabetes and the caregivers they choose. It is developed in Islamabad, Pakistan.",
     "CareLink is not a medical device. It does not diagnose, prescribe or recommend changes to treatment. Always follow the advice of your doctor or another qualified healthcare professional.",
   ]),
   ("Information you give us", [

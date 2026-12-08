@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../data/api_client.dart';
 import '../models/patient_code.dart';
 import '../utils/care_format.dart';
@@ -10,7 +11,11 @@ import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import 'caregiver_patient_screen.dart';
 import 'caregiver_profile_screen.dart';
+import 'delete_account_screen.dart';
 import 'patient_request_screen.dart';
+import 'privacy_policy_screen.dart';
+
+enum _CaregiverMenu { privacy, deleteAccount }
 
 class CaregiverHomeScreen extends StatefulWidget {
   const CaregiverHomeScreen({
@@ -232,6 +237,34 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
     }
   }
 
+  Future<void> _deleteAccount() async {
+    final deleted = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DeleteAccountScreen(
+          api: widget.api,
+          caregiver: true,
+          onSignOutInstead: _signOut,
+        ),
+      ),
+    );
+    if (deleted != true) return;
+    _alertTimer?.cancel();
+    await widget.onLogout();
+  }
+
+  Future<void> _menu(_CaregiverMenu choice) async {
+    switch (choice) {
+      case _CaregiverMenu.privacy:
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
+        );
+      case _CaregiverMenu.deleteAccount:
+        await _deleteAccount();
+    }
+  }
+
   Widget _patient(Map<String, dynamic> row) {
     final name = (row['patient_name'] as String?) ?? 'Patient';
     final status = row['state'];
@@ -307,6 +340,31 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
             tooltip: 'Sign out',
             onPressed: _signingOut ? null : _signOut,
             icon: const Icon(Icons.logout_rounded),
+          ),
+          PopupMenuButton<_CaregiverMenu>(
+            key: const ValueKey('caregiver-menu'),
+            tooltip: 'More',
+            enabled: !_signingOut,
+            onSelected: _menu,
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: _CaregiverMenu.privacy,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.privacy_tip_outlined),
+                  title: Text('Privacy policy'),
+                ),
+              ),
+              PopupMenuItem(
+                key: ValueKey('caregiver-delete-account'),
+                value: _CaregiverMenu.deleteAccount,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.delete_outline_rounded, color: AppTheme.danger),
+                  title: Text('Delete my account', style: TextStyle(color: AppTheme.danger)),
+                ),
+              ),
+            ],
           ),
         ],
       ),

@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI, Depends, HTTPException, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select, or_, delete
+from sqlalchemy import select, or_, delete, func
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -211,6 +211,29 @@ def create_app(url=None):
         audit(s, u, 'schedule.delete', row.id, row.body)
         s.delete(row); s.commit()
         return {'deleted': schedule_id}
+
+    @app.get('/me/delete-summary')
+    def delete_summary(u=Depends(user), s=Depends(db)):
+        """What deleting this account would remove, shown before confirming."""
+        links = s.scalars(select(Connection).where(
+            or_(Connection.patient == u.id, Connection.caregiver == u.id),
+            Connection.state.in_(('active', 'pending')))).all()
+        def count(kind):
+            return s.scalar(select(func.count()).select_from(Record).where(
+                Record.owner == u.id, Record.kind == kind)) or 0
+        notes = 0
+        for link in links:
+            if link.caregiver == u.id:
+                notes += s.scalar(select(func.count()).select_from(Record).where(
+                    Record.kind == 'note', Record.key.like(link.id + '|%'))) or 0
+        return {
+            'role': u.role,
+            'connections': len(links),
+            'medicines': count('schedule'),
+            'reports': count('report'),
+            'readings': count('reading'),
+            'notes_written': notes,
+        }
 
     @app.post('/me/delete')
     def delete_account(data: dict, u=Depends(user), s=Depends(db)):

@@ -388,7 +388,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final deleted = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => DeleteAccountScreen(api: store.api, pendingReports: _pendingCount),
+        builder: (_) => DeleteAccountScreen(
+          api: store.api,
+          pendingReports: _pendingCount,
+          onSignOutInstead: _logout,
+        ),
       ),
     );
     if (deleted != true) return;

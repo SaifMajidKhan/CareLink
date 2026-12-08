@@ -1,4 +1,4 @@
-"""Sign-in length, removing medicines and deleting an account."""
+"""Sign-in length, removing medicines and deleting patient and caregiver accounts."""
 from datetime import datetime, timedelta, timezone
 
 from app.database import Record, SessionToken, User
@@ -57,3 +57,39 @@ def test_deleting_an_account_removes_its_data_and_sign_in(tmp_path):
     assert c.get('/connections', headers=cg).json() == []
     # The email can be used again for a new account.
     register(c, 'leaving@example.test')
+
+
+def test_the_delete_screen_shows_what_will_be_removed(tmp_path):
+    c = setup(tmp_path)
+    p, pid = register(c, 'count@example.test')
+    cg, _ = register(c, 'counter@example.test', 'caregiver')
+    cid = connection(c, p, cg, pid)
+    sc, today = schedule(c, p)
+    c.post('/reports', headers=p, json=report(sc['id'], today))
+    assert c.post(f'/connections/{cid}/notes', headers=cg, json={'text': 'Call me after lunch'}).status_code == 201
+    mine = c.get('/me/delete-summary', headers=p).json()
+    assert mine['role'] == 'patient' and mine['connections'] == 1
+    assert mine['medicines'] == 1 and mine['reports'] == 1
+    theirs = c.get('/me/delete-summary', headers=cg).json()
+    assert theirs == {'role': 'caregiver', 'connections': 1, 'medicines': 0,
+                      'reports': 0, 'readings': 0, 'notes_written': 1}
+
+
+def test_a_caregiver_can_delete_their_account_without_touching_patient_records(tmp_path):
+    c = setup(tmp_path)
+    p, pid = register(c, 'kept@example.test')
+    cg, cgid = register(c, 'goodbye@example.test', 'caregiver')
+    cid = connection(c, p, cg, pid)
+    sc, today = schedule(c, p)
+    c.post('/reports', headers=p, json=report(sc['id'], today))
+    c.post(f'/connections/{cid}/notes', headers=cg, json={'text': 'Remember water'})
+    assert c.post('/me/delete', headers=cg, json={'confirm': 'DELETE'}).status_code == 200
+    # The caregiver is gone and signed out.
+    assert c.get('/me', headers=cg).status_code == 401
+    with c.app.state.sessions() as s:
+        assert s.get(User, cgid) is None
+    # The patient keeps their medicines and reports, and the connection is gone.
+    assert len(c.get(f'/patients/{pid}/schedules', headers=p).json()) == 1
+    assert c.get('/connections', headers=p).json() == []
+    # The caregiver's email can sign up again.
+    register(c, 'goodbye@example.test', 'caregiver')

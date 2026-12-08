@@ -1,4 +1,5 @@
 import 'package:carelink_patient/connected/data/api_client.dart';
+import 'package:carelink_patient/connected/screens/caregiver_home_screen.dart';
 import 'package:carelink_patient/connected/screens/delete_account_screen.dart';
 import 'package:carelink_patient/connected/screens/manage_schedules_screen.dart';
 import 'package:carelink_patient/core/theme/app_theme.dart';
@@ -114,4 +115,64 @@ void main() {
     expect(api.calls.any((c) => c.path == '/schedules/amlodipine/stop'), isTrue);
     expect(find.textContaining('stops after today'), findsOneWidget);
   });
+
+  testWidgets('a caregiver can delete their account from the menu', (tester) async {
+    final api = CaregiverApi();
+    var signedOut = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: CaregiverHomeScreen(
+          api: api,
+          user: const {'id': 'carer-1', 'name': 'Bilal', 'role': 'caregiver'},
+          onLogout: () async => signedOut = true,
+          onRenew: (_) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('caregiver-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete my account'));
+    await tester.pumpAndSettle();
+    // Exact, caregiver-specific consequences from the server.
+    expect(find.textContaining('alerts from 2 patients'), findsOneWidget);
+    expect(find.textContaining('3 notes you wrote'), findsOneWidget);
+    expect(find.textContaining('keep their own medicines'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sign-out-instead')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('delete-confirm')));
+    await tester.enterText(find.byKey(const ValueKey('delete-confirm')), 'DELETE');
+    await tester.pump();
+    final button = find.byKey(const ValueKey('delete-account'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(api.deleted, isTrue);
+    expect(signedOut, isTrue);
+  });
+}
+
+class CaregiverApi extends ApiClient {
+  CaregiverApi() : super('https://caregiver.example.test');
+  bool deleted = false;
+
+  @override
+  Future<dynamic> call(String method, String path, [Object? body]) async {
+    if (path == '/me/delete-summary') {
+      return <String, dynamic>{
+        'role': 'caregiver',
+        'connections': 2,
+        'medicines': 0,
+        'reports': 0,
+        'readings': 0,
+        'notes_written': 3,
+      };
+    }
+    if (path == '/me/delete') {
+      deleted = true;
+      return {'deleted': true};
+    }
+    if (path == '/connections' || path == '/caregiver/alerts') return <dynamic>[];
+    return <String, dynamic>{};
+  }
 }
