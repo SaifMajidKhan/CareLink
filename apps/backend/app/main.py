@@ -12,6 +12,7 @@ from app.api.caregiver_alerts import (
     router as caregiver_alerts_router,
 )
 from app.database import check_database_connection
+from app.core.cors import configure_cors
 
 app = FastAPI(
     title="CareLink API",
@@ -21,6 +22,9 @@ app = FastAPI(
     ),
     version="0.2.0",
 )
+
+configure_cors(app)
+
 app.include_router(auth_router)
 app.include_router(medications_router)
 app.include_router(schedules_router)
