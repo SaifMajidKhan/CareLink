@@ -92,10 +92,11 @@ void main() {
     expect(api.calls.any((c) => c.path == '/schedules/amlodipine/stop'), isTrue);
   });
 
-  testWidgets('deleting a medicine with history explains to stop it instead', (tester) async {
+  testWidgets('deleting a medicine with history offers to stop it instead', (tester) async {
     final api = RecordingApi()
       ..failDelete = ApiFailure(
         'This medicine has dose records. Use Stop taking instead, so your history is kept.',
+        409,
       );
     await openMedicines(tester, api: api);
     await tester.tap(find.byKey(const ValueKey('more-amlodipine')));
@@ -105,6 +106,10 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
     expect(api.calls.any((c) => c.method == 'DELETE'), isTrue);
-    expect(find.textContaining('Use Stop taking instead'), findsOneWidget);
+    expect(find.text('Amlodipine 5 mg has dose records'), findsOneWidget);
+    await tester.tap(find.text('Stop taking'));
+    await tester.pumpAndSettle();
+    expect(api.calls.any((c) => c.path == '/schedules/amlodipine/stop'), isTrue);
+    expect(find.textContaining('stops after today'), findsOneWidget);
   });
 }

@@ -265,7 +265,7 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
       () => widget.api.call('POST', '/schedules/${row['id']}/stop', {
         'end': dayKey(DateTime.now()),
       }),
-      '${row['name']} stopped. Your history is kept.',
+      '${row['name']} stops after today. Your history is kept.',
     );
   }
 
@@ -278,9 +278,126 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
     )) {
       return;
     }
-    await _run(
-      () => widget.api.call('DELETE', '/schedules/${row['id']}'),
-      '${row['name']} deleted.',
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    String? refused;
+    try {
+      await widget.api.call('DELETE', '/schedules/${row['id']}');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('${row['name']} deleted.')));
+      }
+    } on ApiFailure catch (failure) {
+      if (failure.status == 409) {
+        refused = failure.message;
+      } else if (mounted) {
+        setState(() => _error = failure.message);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return;
+    if (refused != null) {
+      // It has dose records: keep the history and offer to stop it instead.
+      final stop = await _confirm(
+        '${row['name']} has dose records',
+        'To keep your history, it can’t be deleted. Stop it instead? No more reminders after today, and it moves to Past medicines tomorrow.',
+        'Stop taking',
+      );
+      if (stop && mounted) {
+        await _run(
+          () => widget.api.call('POST', '/schedules/${row['id']}/stop', {
+            'end': dayKey(DateTime.now()),
+          }),
+          '${row['name']} stops after today. It moves to Past medicines tomorrow.',
+        );
+      }
+      return;
+    }
+    await _load();
+  }
+
+  /// One medicine in two short lines: name, then dose · times · since.
+  Widget _medicineCard(dynamic row) {
+    final text = Theme.of(context).textTheme;
+    final important = row['important'] == true;
+    final active = _active(row);
+    final times = [for (final time in row['times']) CareFormat.clock('$time')].join(', ');
+    final since = CareFormat.date(DateTime.parse(row['start']));
+    final dates = row['end'] == null
+        ? 'since $since'
+        : active && CareFormat.sameDay(DateTime.parse(row['end']), DateTime.now())
+        ? 'last day today'
+        : active
+        ? 'until ${CareFormat.date(DateTime.parse(row['end']))}'
+        : 'stopped ${CareFormat.date(DateTime.parse(row['end']))}';
+    return CareCard(
+      padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+      onTap: _busy ? null : () => _actions(row),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${row['name']}',
+                  style: text.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${row['instructions']}',
+                  style: text.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.schedule_rounded, size: 15, color: AppTheme.teal),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '$times · $dates',
+                        style: text.bodySmall?.copyWith(color: AppTheme.tealDark, fontWeight: FontWeight.w600),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                if (row['timezone'] != 'Asia/Karachi')
+                  Text(CareFormat.zone(row['timezone']), style: text.bodySmall),
+              ],
+            ),
+          ),
+          if (active)
+            IconButton(
+              key: ValueKey('important-${row['id']}'),
+              tooltip: important
+                  ? 'Important: caregivers are alerted. Tap to turn off.'
+                  : 'Mark as important medicine',
+              onPressed: _busy ? null : () => _setImportant(row, !important),
+              icon: Icon(
+                important ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: important ? const Color(0xFFD97706) : null,
+              ),
+            ),
+          IconButton(
+            key: ValueKey('more-${row['id']}'),
+            tooltip: 'More options',
+            onPressed: _busy ? null : () => _actions(row),
+            icon: const Icon(Icons.more_vert_rounded),
+          ),
+        ],
+      ),
     );
   }
 
@@ -315,75 +432,23 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
               actionLabel: 'Add a medicine',
               onAction: _add,
             ),
-          for (final row in _rows) ...[
-            CareCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          row['name'],
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      IconButton(
-                        key: ValueKey('important-${row['id']}'),
-                        tooltip: row['important'] == true
-                            ? 'Important: caregivers are alerted. Tap to turn off.'
-                            : 'Mark as important medicine',
-                        onPressed: _busy
-                            ? null
-                            : () => _setImportant(row, row['important'] != true),
-                        icon: Icon(
-                          row['important'] == true
-                              ? Icons.star_rounded
-                              : Icons.star_outline_rounded,
-                          color: row['important'] == true
-                              ? const Color(0xFFD97706)
-                              : null,
-                        ),
-                      ),
-                      IconButton(
-                        key: ValueKey('more-${row['id']}'),
-                        tooltip: 'More options',
-                        onPressed: _busy ? null : () => _actions(row),
-                        icon: const Icon(Icons.more_vert_rounded),
-                      ),
-                    ],
-                  ),
-                  if (row['important'] == true)
-                    Text(
-                      'Important · caregivers are alerted if a dose is not confirmed',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  const SizedBox(height: 8),
-                  Text(row['instructions']),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final time in row['times'])
-                        Chip(label: Text(CareFormat.clock(time))),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  if (row['timezone'] != 'Asia/Karachi')
-                    Text(
-                      CareFormat.zone(row['timezone']),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  Text(
-                    'From ${CareFormat.date(DateTime.parse(row['start']), year: true)}${row['end'] == null ? ' · Ongoing' : ' to ${CareFormat.date(DateTime.parse(row['end']), year: true)}'}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
+          for (final row in _rows.where(_active)) ...[
+            _medicineCard(row),
+            const SizedBox(height: 10),
           ],
+          if (_rows.any((row) => !_active(row)))
+            ExpansionTile(
+              key: const ValueKey('past-medicines'),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+              title: Text('Past medicines (${_rows.where((row) => !_active(row)).length})'),
+              subtitle: const Text('Stopped. Their dose history is kept.'),
+              children: [
+                for (final row in _rows.where((row) => !_active(row))) ...[
+                  _medicineCard(row),
+                  const SizedBox(height: 10),
+                ],
+              ],
+            ),
         ],
       ),
     ),
