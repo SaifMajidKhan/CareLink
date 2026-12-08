@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -222,43 +223,94 @@ class ReaderFailed(Exception):
     """The vision model could not read the image."""
 
 
-def gemini_reader(api_key: str | None = None, model: str | None = None) -> Callable[[bytes, str], dict]:
+log = logging.getLogger('carelink.prescriptions')
+
+FIELDS_HINT = (
+    'Answer with one JSON object: {"is_prescription": true|false, "medicines": [{"name", "strength", '
+    '"form", "frequency", "duration", "instructions", "line_text", "confidence"}]}. '
+    'Use empty strings for missing text and a number from 0 to 1 for confidence.'
+)
+
+
+def _request_configs() -> list[tuple[str, dict]]:
+    """Structured-output settings, newest API format first.
+
+    Google has renamed these fields over time, so older formats are kept as
+    fallbacks. The last option asks for JSON in the prompt only.
+    """
+    return [
+        ('responseFormat', {'temperature': 0, 'responseFormat': {
+            'text': {'mimeType': 'application/json', 'schema': SCHEMA}}}),
+        ('responseJsonSchema', {'temperature': 0, 'responseMimeType': 'application/json',
+                                'responseJsonSchema': SCHEMA}),
+        ('json-only', {'temperature': 0, 'responseMimeType': 'application/json'}),
+    ]
+
+
+def _google_error(response: httpx.Response) -> str:
+    try:
+        return str(response.json().get('error', {}).get('message', ''))[:300]
+    except ValueError:
+        return response.text[:300]
+
+
+def gemini_reader(api_key: str | None = None, model: str | None = None,
+                  post: Callable[..., httpx.Response] | None = None) -> Callable[[bytes, str], dict]:
     key = api_key or os.getenv('GEMINI_API_KEY', '').strip()
-    name = model or os.getenv('GEMINI_MODEL', 'gemini-3.6-flash').strip()
+    first = model or os.getenv('GEMINI_MODEL', 'gemini-3.6-flash').strip()
+    models = list(dict.fromkeys([first, 'gemini-3.5-flash', 'gemini-2.5-flash']))
+    send = post or httpx.post
 
     def read(image: bytes, mime: str) -> dict:
         if not key:
             raise ReaderUnavailable()
-        body = {
-            'contents': [{'role': 'user', 'parts': [
-                {'text': PROMPT},
-                {'inline_data': {'mime_type': mime, 'data': base64.b64encode(image).decode()}},
-            ]}],
-            'generationConfig': {
-                'temperature': 0,
-                'responseMimeType': 'application/json',
-                'responseJsonSchema': SCHEMA,
-            },
-        }
-        try:
-            response = httpx.post(
-                f'https://generativelanguage.googleapis.com/v1beta/models/{name}:generateContent',
-                headers={'x-goog-api-key': key, 'Content-Type': 'application/json'},
-                json=body, timeout=60,
-            )
-        except httpx.HTTPError as error:
-            raise ReaderFailed('The reading service could not be reached.') from error
-        if response.status_code != 200:
-            raise ReaderFailed(f'The reading service returned {response.status_code}.')
-        try:
-            parts = response.json()['candidates'][0]['content']['parts']
-            text = ''.join(part.get('text', '') for part in parts)
-            text = re.sub(r'^```(json)?|```$', '', text.strip()).strip()
-            return json.loads(text)
-        except (KeyError, IndexError, ValueError) as error:
-            raise ReaderFailed('The reading service returned an unexpected answer.') from error
+        parts = [
+            {'text': PROMPT + '\n' + FIELDS_HINT},
+            {'inline_data': {'mime_type': mime, 'data': base64.b64encode(image).decode()}},
+        ]
+        for name in models:
+            for label, config in _request_configs():
+                try:
+                    response = send(
+                        f'https://generativelanguage.googleapis.com/v1beta/models/{name}:generateContent',
+                        headers={'x-goog-api-key': key, 'Content-Type': 'application/json'},
+                        json={'contents': [{'role': 'user', 'parts': parts}], 'generationConfig': config},
+                        timeout=60,
+                    )
+                except httpx.HTTPError as error:
+                    log.warning('Gemini request failed: %s', type(error).__name__)
+                    raise ReaderFailed('The reading service could not be reached. Please try again.') from error
+                if response.status_code == 200:
+                    return _parse(response)
+                detail = _google_error(response)
+                log.warning('Gemini %s with model=%s config=%s: %s', response.status_code, name, label, detail)
+                if response.status_code == 404:
+                    break  # Model not available for this key: try the next model.
+                if response.status_code == 400 and 'API key' not in detail:
+                    continue  # Request format not accepted: try the next format.
+                if response.status_code in (401, 403) or 'API key' in detail:
+                    raise ReaderFailed('Prescription reading is not set up correctly on the server (API key).')
+                if response.status_code == 429:
+                    raise ReaderFailed('Too many prescriptions were read just now. Please wait a minute and try again.')
+                raise ReaderFailed('The reading service is busy. Please try again.')
+        raise ReaderFailed('The reading service did not accept the request. Please try again later.')
 
     return read
+
+
+def _parse(response: httpx.Response) -> dict:
+    try:
+        parts = response.json()['candidates'][0]['content']['parts']
+        text = ''.join(part.get('text', '') for part in parts if not part.get('thought'))
+        text = re.sub(r'^```(json)?|```$', '', text.strip()).strip()
+        data = json.loads(text)
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        log.warning('Gemini returned an unexpected answer: %s', type(error).__name__)
+        raise ReaderFailed('The reading service returned an unexpected answer. Please try again.') from error
+    if not isinstance(data, dict):
+        raise ReaderFailed('The reading service returned an unexpected answer. Please try again.')
+    data.setdefault('medicines', [])
+    return data
 
 
 # --------------------------------------------------------------------------

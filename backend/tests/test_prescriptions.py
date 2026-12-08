@@ -123,3 +123,49 @@ def test_extract_requires_a_patient_and_a_configured_reader(tmp_path):
     assert r.status_code == 503 and 'not set up' in r.json()['detail']
     bad = c.post('/prescriptions/extract', headers=p, json={'image_base64': '!' * 200})
     assert bad.status_code == 422
+
+
+# ---- Gemini request fallbacks (no network) ------------------------------
+
+import json as _json
+
+import httpx
+import pytest
+
+from app.prescriptions import gemini_reader, ReaderFailed as _ReaderFailed
+
+
+def _answer(status, body):
+    return httpx.Response(status, json=body, request=httpx.Request('POST', 'https://example.test'))
+
+
+def _ok():
+    text = _json.dumps({'is_prescription': True, 'medicines': [{'name': 'Losartan', 'frequency': 'OD', 'confidence': 0.9}]})
+    return _answer(200, {'candidates': [{'content': {'parts': [{'text': text}]}}]})
+
+
+def test_reader_falls_back_to_older_request_format_and_model():
+    calls = []
+
+    def post(url, json, **kwargs):
+        calls.append((url.split('/models/')[1].split(':')[0], next(iter(k for k in json['generationConfig'] if k != 'temperature'))))
+        if len(calls) == 1:
+            return _answer(404, {'error': {'message': 'model not found'}})
+        if len(calls) == 2:
+            return _answer(400, {'error': {'message': 'Unknown name "responseFormat"'}})
+        return _ok()
+
+    result = gemini_reader('test-key', 'missing-model', post=post)(b'photo', 'image/jpeg')
+    assert result['medicines'][0]['name'] == 'Losartan'
+    assert calls == [('missing-model', 'responseFormat'),
+                     ('gemini-3.5-flash', 'responseFormat'),
+                     ('gemini-3.5-flash', 'responseMimeType')]
+
+
+def test_reader_reports_key_and_quota_problems_clearly():
+    bad_key = gemini_reader('k', post=lambda *a, **k: _answer(400, {'error': {'message': 'API key not valid.'}}))
+    with pytest.raises(_ReaderFailed, match='API key'):
+        bad_key(b'photo', 'image/jpeg')
+    busy = gemini_reader('k', post=lambda *a, **k: _answer(429, {'error': {'message': 'quota'}}))
+    with pytest.raises(_ReaderFailed, match='wait a minute'):
+        busy(b'photo', 'image/jpeg')
