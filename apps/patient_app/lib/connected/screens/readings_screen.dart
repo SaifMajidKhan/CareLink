@@ -116,6 +116,13 @@ class _ReadingsScreenState extends State<ReadingsScreen> {
               ),
             ],
           ),
+          if (row['pulse'] is num) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Pulse ${CareFormat.number(row['pulse'])} /min',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
           const SizedBox(height: 12),
           Text(
             CareFormat.stamp(row['measured_at']),

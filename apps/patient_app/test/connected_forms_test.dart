@@ -1,6 +1,7 @@
 import 'package:carelink_patient/connected/screens/reading_form.dart';
 import 'package:carelink_patient/connected/screens/care_screen.dart';
 import 'package:carelink_patient/connected/screens/report_form.dart';
+import 'package:carelink_patient/connected/widgets/bp_monitor_guide.dart';
 import 'package:carelink_patient/connected/screens/schedule_form.dart';
 import 'package:carelink_patient/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -162,9 +163,53 @@ void main() {
       expect(body['value'], 120);
       expect(body['secondary'], 80);
       expect(body['unit'], 'mmHg');
+      expect(body.containsKey('pulse'), isFalse); // Pulse is optional.
       expect(DateTime.parse(body['measured_at']).isUtc, isTrue);
     },
   );
+
+  testWidgets('the monitor drawing lights up the number being typed', (tester) async {
+    final api = UiApi();
+    await open(tester, ReadingForm(api: api));
+    expect(find.byType(BpMonitorGuide), findsOneWidget);
+    expect(find.text('Use the numbers on your machine'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reading-value')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bp-row-sys-lit')), findsOneWidget);
+    expect(find.text('The TOP big number'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('reading-value')), '135');
+    await tester.pumpAndSettle();
+    // The typed number appears on the drawn screen.
+    expect(find.descendant(of: find.byType(BpMonitorGuide), matching: find.text('135')), findsOneWidget);
+
+    // Focus it as the keyboard's Next key would (the Save bar covers it in this small test window).
+    await tester.showKeyboard(find.byKey(const ValueKey('reading-secondary')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bp-row-dia-lit')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bp-row-sys-lit')), findsNothing);
+    expect(find.text('The MIDDLE big number'), findsOneWidget);
+
+    // Swapped numbers get a friendly warning straight away.
+    await tester.enterText(find.byKey(const ValueKey('reading-secondary')), '150');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bp-swapped')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('reading-secondary')), '85');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bp-swapped')), findsNothing);
+
+    // Focus it as the keyboard's Next key would (the Save bar covers it in this small test window).
+    await tester.showKeyboard(find.byKey(const ValueKey('reading-pulse')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bp-row-pul-lit')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('reading-pulse')), '72');
+    await tester.tap(find.text('Save reading'));
+    await tester.pumpAndSettle();
+    final body = api.writes.single.body;
+    expect(body['value'], 135);
+    expect(body['secondary'], 85);
+    expect(body['pulse'], 72);
+  });
 
   testWidgets('changing glucose units clears the old numeric value', (
     tester,

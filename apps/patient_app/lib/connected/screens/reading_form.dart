@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/api_client.dart';
 import '../utils/care_format.dart';
+import '../widgets/bp_monitor_guide.dart';
 import '../widgets/care_action_row.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
@@ -16,16 +17,63 @@ class ReadingForm extends StatefulWidget {
 
 class _ReadingFormState extends State<ReadingForm> {
   final _form = GlobalKey<FormState>();
-  final _value = TextEditingController(), _second = TextEditingController();
+  final _value = TextEditingController(),
+      _second = TextEditingController(),
+      _pulse = TextEditingController();
+  final _focus = {for (final part in BpPart.values) part: FocusNode()};
+  BpPart? _active;
   String _kind = 'blood_pressure', _unit = 'mmHg';
   DateTime _at = DateTime.now();
   bool _busy = false;
   String? _error;
   @override
+  void initState() {
+    super.initState();
+    // The drawn monitor lights up the number being typed and shows it live.
+    for (final entry in _focus.entries) {
+      entry.value.addListener(() {
+        if (!mounted) return;
+        if (entry.value.hasFocus) {
+          setState(() => _active = entry.key);
+        } else if (_active == entry.key) {
+          setState(() => _active = null);
+        }
+      });
+    }
+    for (final controller in [_value, _second, _pulse]) {
+      controller.addListener(() {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _value.dispose();
     _second.dispose();
+    _pulse.dispose();
+    for (final node in _focus.values) {
+      node.dispose();
+    }
     super.dispose();
+  }
+
+  /// The patient typed both numbers and the middle one is not smaller.
+  bool get _looksSwapped {
+    final top = double.tryParse(_value.text), middle = double.tryParse(_second.text);
+    return _kind == 'blood_pressure' &&
+        top != null &&
+        middle != null &&
+        _second.text.length >= 2 &&
+        middle >= top;
+  }
+
+  String? _optionalPulse(String? value) {
+    if (value == null || value.trim().isEmpty) return null;
+    final pulse = int.tryParse(value.trim());
+    return pulse != null && pulse >= 20 && pulse <= 250
+        ? null
+        : 'Check the pulse: a whole number like 72.';
   }
 
   String? _positive(String? value) => (double.tryParse(value ?? '') ?? 0) > 0
@@ -90,7 +138,7 @@ class _ReadingFormState extends State<ReadingForm> {
             (double.tryParse(_value.text) ?? 0)) {
       setState(
         () => _error =
-            'The top number (systolic) should be higher than the bottom number (diastolic). Check the order.',
+            'The top number (systolic) should be higher than the middle number (diastolic). Check the order.',
       );
       return;
     }
@@ -128,6 +176,8 @@ class _ReadingFormState extends State<ReadingForm> {
         'secondary': _kind == 'blood_pressure'
             ? double.tryParse(_second.text)
             : null,
+        if (_kind == 'blood_pressure' && _pulse.text.trim().isNotEmpty)
+          'pulse': int.parse(_pulse.text.trim()),
         'unit': _unit,
         'measured_at': _at.toUtc().toIso8601String(),
       });
@@ -153,6 +203,59 @@ class _ReadingFormState extends State<ReadingForm> {
     decoration: InputDecoration(labelText: label, helperText: helper),
     validator: _positive,
   );
+
+  /// One blood-pressure box: a SYS/DIA/PUL tag like the monitor's label,
+  /// and an amber border while it is the number lit up on the drawing.
+  Widget _pressureInput(
+    BpPart part,
+    TextEditingController controller,
+    String label,
+    String helper,
+    String hint,
+    String unit,
+    String key, {
+    bool optional = false,
+  }) {
+    const amber = BpMonitorGuide.highlight;
+    return TextFormField(
+      key: ValueKey(key),
+      controller: controller,
+      focusNode: _focus[part],
+      readOnly: _busy,
+      keyboardType: TextInputType.number,
+      textInputAction: part == BpPart.pul ? TextInputAction.done : TextInputAction.next,
+      maxLength: 3,
+      style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+      decoration: InputDecoration(
+        counterText: '',
+        labelText: optional ? '$label (optional)' : label,
+        hintText: hint,
+        helperText: helper,
+        suffixText: unit,
+        prefixIcon: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Container(
+            width: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: _active == part ? const Color(0xFFFDE68A) : const Color(0xFFE7F2F1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              part.name.toUpperCase(),
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF115E59)),
+            ),
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: amber, width: 2),
+        ),
+        floatingLabelStyle: const TextStyle(color: Color(0xFFB45309)),
+      ),
+      validator: optional ? _optionalPulse : _positive,
+    );
+  }
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -190,51 +293,39 @@ class _ReadingFormState extends State<ReadingForm> {
                       _unit = value == 'glucose' ? 'mg/dL' : 'mmHg';
                       _value.clear();
                       _second.clear();
+                      _pulse.clear();
+                      _active = null;
                       _error = null;
                     }),
             ),
             const CareSectionHeading('Measured values'),
+            if (_kind == 'blood_pressure') ...[
+              BpMonitorGuide(
+                focus: _active,
+                systolic: _value.text,
+                diastolic: _second.text,
+                pulse: _pulse.text,
+              ),
+              const SizedBox(height: 10),
+            ],
             CareCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_kind == 'blood_pressure') ...[
-                    LayoutBuilder(
-                      builder: (context, box) {
-                        final fields = [
-                          _input(
-                            _value,
-                            'Systolic',
-                            'reading-value',
-                            helper: 'Top number · mmHg',
-                          ),
-                          _input(
-                            _second,
-                            'Diastolic',
-                            'reading-secondary',
-                            helper: 'Bottom number · mmHg',
-                          ),
-                        ];
-                        if (box.maxWidth > 350 &&
-                            MediaQuery.textScalerOf(context).scale(16) < 21) {
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: fields[0]),
-                              const SizedBox(width: 16),
-                              Expanded(child: fields[1]),
-                            ],
-                          );
-                        }
-                        return Column(
-                          children: [
-                            fields[0],
-                            const SizedBox(height: 20),
-                            fields[1],
-                          ],
-                        );
-                      },
-                    ),
+                    _pressureInput(BpPart.sys, _value, 'Systolic', 'Top number on your machine', '120', 'mmHg', 'reading-value'),
+                    const SizedBox(height: 14),
+                    _pressureInput(BpPart.dia, _second, 'Diastolic', 'Middle number on your machine', '80', 'mmHg', 'reading-secondary'),
+                    const SizedBox(height: 14),
+                    _pressureInput(BpPart.pul, _pulse, 'Pulse', 'Bottom number on your machine', '72', '/min', 'reading-pulse', optional: true),
+                    if (_looksSwapped) ...[
+                      const SizedBox(height: 12),
+                      const CareNotice(
+                        'The top number is usually bigger than the middle one. Did you swap them? Check your machine.',
+                        key: ValueKey('bp-swapped'),
+                        warning: true,
+                      ),
+                    ],
                   ] else ...[
                     DropdownButtonFormField<String>(
                       key: ValueKey('reading-unit-$_unit'),

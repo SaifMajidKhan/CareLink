@@ -99,6 +99,8 @@ class Reading(BaseModel):
     kind: Literal['blood_pressure', 'glucose']
     value: float = Field(gt=0, le=1000)
     secondary: float | None = Field(default=None, gt=0, le=300)
+    # Heart rate shown as PUL on home blood-pressure monitors; optional.
+    pulse: int | None = Field(default=None, ge=20, le=250)
     unit: Literal['mmHg', 'mg/dL', 'mmol/L']
     measured_at: datetime
     @model_validator(mode='after')
@@ -107,6 +109,7 @@ class Reading(BaseModel):
         if self.measured_at.tzinfo is None or self.measured_at > datetime.now(timezone.utc): raise ValueError('Choose a past time with timezone')
         if self.kind == 'blood_pressure' and (self.unit != 'mmHg' or self.secondary is None or self.secondary >= self.value): raise ValueError('Enter systolic above diastolic, in mmHg')
         if self.kind == 'glucose' and (self.unit == 'mmHg' or self.secondary is not None): raise ValueError('Choose a glucose unit')
+        if self.kind == 'glucose' and self.pulse is not None: raise ValueError('Pulse belongs to a blood-pressure reading')
         return self
 
 class RequestConnection(BaseModel):
