@@ -12,6 +12,8 @@ import '../widgets/care_notice.dart';
 import '../widgets/health_colors.dart';
 import '../widgets/patient_label.dart';
 import '../widgets/risk_card.dart';
+import '../widgets/skeleton.dart';
+import '../widgets/heart_refresh.dart';
 
 /// Approved caregiver view of one person: today's medicines in compact rows,
 /// the experimental risk line, and their latest BP and sugar.
@@ -74,51 +76,85 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
     if (mounted) setState(() => _label = label);
   }
 
-  Widget _header(TextTheme text) => CareCard(
-    key: const ValueKey('caregiver-patient-header'),
-    padding: const EdgeInsets.all(14),
-    child: Row(
-      children: [
-        PatientAvatar(name: widget.name, label: _label, size: 54),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                widget.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+  /// Deep green card, like the patient's own next-dose card: who it is,
+  /// their label, and today's doses as a ring.
+  Widget _header(TextTheme text, int taken, int total) {
+    const mint = Color(0xFFCCFBF1);
+    return Container(
+      key: const ValueKey('caregiver-patient-header'),
+      padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
+      decoration: BoxDecoration(color: AppTheme.tealDark, borderRadius: BorderRadius.circular(22)),
+      child: Row(
+        children: [
+          Semantics(
+            label: '$taken of $total taken today',
+            child: SizedBox(
+              width: 64,
+              height: 64,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox.expand(
+                    child: CircularProgressIndicator(
+                      value: total == 0 ? 0 : taken / total,
+                      strokeWidth: 7,
+                      strokeCap: StrokeCap.round,
+                      backgroundColor: const Color(0xFF2C7A74),
+                      color: const Color(0xFF99F6E4),
+                    ),
+                  ),
+                  ExcludeSemantics(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: FittedBox(
+                        child: Text(
+                          '$taken/$total',
+                          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 4),
-              if (_label.relation.isNotEmpty || _label.note.isNotEmpty) ...[
-                LabelTags(label: _label),
-                const SizedBox(height: 4),
-              ],
-              Text(
-                [
-                  CareFormat.longDate(DateTime.now()),
-                  if (_updated != null) 'updated ${CareFormat.time(_updated!)}',
-                ].join(' · '),
-                style: text.bodySmall?.copyWith(color: AppTheme.muted),
-              ),
-            ],
-          ),
-        ),
-        if (widget.labels != null)
-          IconButton(
-            key: const ValueKey('patient-label-edit'),
-            tooltip: _label.isEmpty ? 'Add a label' : 'Edit label',
-            onPressed: _editLabel,
-            icon: Icon(
-              _label.isEmpty ? Icons.sell_outlined : Icons.sell_rounded,
-              color: _label.isEmpty ? const Color(0xFF94A3B8) : AppTheme.tealDark,
             ),
           ),
-      ],
-    ),
-  );
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+                ),
+                if (_label.relation.isNotEmpty || _label.note.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  LabelTags(label: _label, onDark: true),
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    CareFormat.longDate(DateTime.now()),
+                    if (_updated != null) 'updated ${CareFormat.time(_updated!)}',
+                  ].join(' · '),
+                  style: text.bodySmall?.copyWith(color: mint),
+                ),
+              ],
+            ),
+          ),
+          if (widget.labels != null)
+            IconButton(
+              key: const ValueKey('patient-label-edit'),
+              tooltip: _label.isEmpty ? 'Add a label' : 'Edit label',
+              onPressed: _editLabel,
+              icon: Icon(_label.isEmpty ? Icons.sell_outlined : Icons.sell_rounded, color: mint),
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -228,16 +264,17 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
     final bp = _latest('blood_pressure'), sugar = _latest('glucose');
     return Scaffold(
       appBar: AppBar(title: Text(_first)),
-      body: RefreshIndicator(
+      body: HeartRefresh(
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
           children: [
-            _header(text),
+            _header(text, taken, _doses.length),
             const SizedBox(height: 12),
-            if (_loading && _doses.isEmpty) const LinearProgressIndicator(),
-            if (_error != null)
+            if (_loading && _doses.isEmpty && _error == null)
+              const CardSkeleton(rows: 4, title: false)
+            else if (_error != null)
               Semantics(liveRegion: true, child: CareNotice(_error!, error: true))
             else ...[
               RiskLine(
@@ -264,20 +301,6 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
                         ],
                       ),
                     ),
-                    if (doses.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(99),
-                          child: LinearProgressIndicator(
-                            key: const ValueKey('caregiver-progress'),
-                            value: taken / doses.length,
-                            minHeight: 6,
-                            color: AppTheme.teal,
-                            backgroundColor: const Color(0xFFE2E8F0),
-                          ),
-                        ),
-                      ),
                     if (doses.isEmpty && !_loading)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),

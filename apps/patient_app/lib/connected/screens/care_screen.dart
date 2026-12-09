@@ -8,6 +8,8 @@ import '../widgets/care_connection_card.dart';
 import '../widgets/care_empty_state.dart';
 import '../widgets/care_notice.dart';
 import 'care_identity_screen.dart';
+import '../widgets/skeleton.dart';
+import '../widgets/heart_refresh.dart';
 
 class CareScreen extends StatefulWidget {
   const CareScreen({super.key, required this.api, this.patientId, this.name});
@@ -221,15 +223,8 @@ class _CareScreenState extends State<CareScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('My care team'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh connections',
-            onPressed: _busy ? null : _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
       ),
-      body: RefreshIndicator(
+      body: HeartRefresh(
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -244,7 +239,7 @@ class _CareScreenState extends State<CareScreen> {
                 label: const Text('Show my care ID'),
               ),
             const SizedBox(height: 8),
-            if (_busy) const LinearProgressIndicator(),
+            if (_busy && requests.isEmpty && connected.isEmpty) const CardSkeleton(rows: 2),
             if (_error != null) ...[
               CareNotice(_error!, error: true),
               const SizedBox(height: 16),

@@ -6,6 +6,7 @@ import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/health_colors.dart';
+import '../widgets/skeleton.dart';
 
 /// The patient's home screen, in order of importance:
 /// next dose, scan, shortcuts, anything that needs attention, today's doses,
@@ -135,34 +136,44 @@ class TodayView extends StatelessWidget {
     final loading = busy && updated == null;
     final focus = _focus();
     final attention = _attention();
+    final header = Row(
+      children: [
+        ProfilePicture(onTap: onProfile),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  _greeting(),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              Text(CareFormat.longDate(_now), style: text.bodyMedium?.copyWith(color: AppTheme.muted)),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (loading) {
+      // First open: grey shapes where everything will appear, then the real page.
+      return ListView(
+        key: const PageStorageKey('patient-today'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+        children: [header, const SizedBox(height: 14), const TodaySkeleton()],
+      );
+    }
     return ListView(
       key: const PageStorageKey('patient-today'),
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
       children: [
-        Row(
-          children: [
-            ProfilePicture(onTap: onProfile),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      _greeting(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  Text(CareFormat.longDate(_now), style: text.bodyMedium?.copyWith(color: AppTheme.muted)),
-                ],
-              ),
-            ),
-          ],
-        ),
+        header,
         const SizedBox(height: 14),
         if (requests.isNotEmpty) ...[
           Material(

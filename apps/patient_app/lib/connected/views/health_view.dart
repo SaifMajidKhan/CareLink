@@ -4,6 +4,7 @@ import '../../core/theme/app_theme.dart';
 import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
 import '../widgets/health_colors.dart';
+import '../widgets/skeleton.dart';
 
 /// The Health tab: blood pressure, sugar, steps and reports in one place.
 class HealthView extends StatelessWidget {
@@ -18,12 +19,16 @@ class HealthView extends StatelessWidget {
     this.steps,
     this.heartRate,
     this.heartAt,
+    this.loading = false,
   });
 
   /// Readings downloaded to the phone, any order.
   final List<Map<String, dynamic>> readings;
   final int? steps, heartRate;
   final DateTime? heartAt;
+
+  /// First load: show grey shapes instead of "No readings yet".
+  final bool loading;
   final VoidCallback onBloodPressure, onSugar, onActivity, onReadings, onReports;
 
   List<Map<String, dynamic>> _of(String kind) {
@@ -70,6 +75,8 @@ class HealthView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
+        if (loading) const HealthSkeleton(),
+        if (!loading) ...[
         _ReadingCard(
           key: const ValueKey('health-bp'),
           color: HealthColors.pressure,
@@ -133,6 +140,7 @@ class HealthView extends StatelessWidget {
             ),
           ],
         ),
+        ],
         const SizedBox(height: 10),
         CareCard(
           key: const ValueKey('health-reports'),

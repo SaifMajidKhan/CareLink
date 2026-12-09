@@ -18,6 +18,15 @@ void main() {
       expect(AuthValidation.email(value), isNotNull);
     }
   });
+  test('a new password needs a capital letter, a number and a special character', () {
+    expect(AuthValidation.newPassword('short'), 'Use at least 10 characters.');
+    expect(AuthValidation.newPassword('alllowercase1!'), 'Add a capital letter.');
+    expect(AuthValidation.newPassword('NoNumbersHere!'), 'Add a number.');
+    expect(AuthValidation.newPassword('NoSpecial123'), 'Add a special character, like ! or @.');
+    expect(AuthValidation.newPassword('A-valid-password-123'), isNull);
+    // Signing in still accepts an older, simpler password.
+    expect(AuthValidation.password('oldsimplepassword'), isNull);
+  });
   test(
     'structured 422 errors name the field without exposing submitted inputs',
     () {

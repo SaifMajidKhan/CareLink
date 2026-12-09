@@ -1,4 +1,4 @@
-package com.carelinkteam.patient
+package com.salo.carelink
 
 import android.content.ActivityNotFoundException
 import android.content.Intent

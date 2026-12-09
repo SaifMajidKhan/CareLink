@@ -46,6 +46,8 @@ dependencies:
   google_sign_in: 7.2.0
   flutter_facebook_auth: ^7.3.3
   image_picker: ^1.1.2
+  # CareLink's own camera screen for scanning prescriptions (flash, frame).
+  camera: ^0.12.2
   # Health Connect (steps, heart rate, BP, glucose). Pinned: needs compileSdk 37.
   health: 14.0.0
   # Phone brand for setup steps. Same version the health package already uses.

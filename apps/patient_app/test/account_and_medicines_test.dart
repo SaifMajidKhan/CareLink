@@ -116,7 +116,7 @@ void main() {
     expect(find.textContaining('stops after today'), findsOneWidget);
   });
 
-  testWidgets('a caregiver can delete their account from the menu', (tester) async {
+  testWidgets('a caregiver can delete their account from their profile', (tester) async {
     final api = CaregiverApi();
     var signedOut = false;
     await tester.pumpWidget(
@@ -133,7 +133,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('caregiver-menu')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete my account'));
+    // Delete my account lives on the caregiver's profile page.
+    expect(find.text('Delete my account'), findsNothing);
+    await tester.tap(find.text('My profile'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('caregiver-delete-account')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('caregiver-delete-account')));
     await tester.pumpAndSettle();
     // Exact, caregiver-specific consequences from the server.
     expect(find.textContaining('alerts from 2 patients'), findsOneWidget);

@@ -6,6 +6,7 @@ import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/health_colors.dart';
+import '../widgets/skeleton.dart';
 
 enum _Filter { all, medicines, readings }
 
@@ -175,6 +176,9 @@ class _HistoryViewState extends State<HistoryView> {
           ),
         ),
         const SizedBox(height: 14),
+        if (widget.busy && widget.updated == null)
+          const CardSkeleton(rows: 4, title: false, leading: false)
+        else
         CareCard(
           key: const ValueKey('history-day'),
           padding: EdgeInsets.zero,

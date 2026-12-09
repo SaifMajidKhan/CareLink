@@ -67,13 +67,21 @@ class PatientAvatar extends StatelessWidget {
 
 /// Small tags for a label: the relation as a filled chip, the note as text.
 class LabelTags extends StatelessWidget {
-  const LabelTags({super.key, required this.label});
+  const LabelTags({super.key, required this.label, this.onDark = false});
   final PatientLabel label;
+
+  /// Light colours for use on the deep green card.
+  final bool onDark;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final mark = label.mark == 0 ? AppTheme.tealDark : Color(PatientLabel.marks[label.mark]);
+    final mark = onDark
+        ? Colors.white
+        : label.mark == 0
+        ? AppTheme.tealDark
+        : Color(PatientLabel.marks[label.mark]);
+    final faint = onDark ? const Color(0xFFCCFBF1) : AppTheme.muted;
     return Wrap(
       spacing: 6,
       runSpacing: 4,
@@ -83,7 +91,7 @@ class LabelTags extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
-              color: mark.withValues(alpha: 0.10),
+              color: mark.withValues(alpha: onDark ? 0.18 : 0.10),
               borderRadius: BorderRadius.circular(99),
             ),
             child: Text(
@@ -95,14 +103,14 @@ class LabelTags extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.sell_outlined, size: 13, color: AppTheme.muted),
+              Icon(Icons.sell_outlined, size: 13, color: faint),
               const SizedBox(width: 3),
               Flexible(
                 child: Text(
                   label.note,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: text.labelMedium?.copyWith(color: AppTheme.muted),
+                  style: text.labelMedium?.copyWith(color: faint),
                 ),
               ),
             ],

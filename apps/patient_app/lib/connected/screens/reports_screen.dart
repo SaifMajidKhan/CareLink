@@ -12,6 +12,7 @@ import '../widgets/care_notice.dart';
 import '../widgets/health_colors.dart';
 import '../widgets/report_charts.dart';
 import '../widgets/risk_card.dart';
+import '../widgets/skeleton.dart';
 
 /// Opens the phone's share sheet (WhatsApp, Gmail, Drive…) for a PDF.
 typedef PdfSharer = Future<void> Function(Uint8List bytes, String filename);
@@ -254,7 +255,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             ),
           ],
           const CareSectionHeading('Health readings'),
-          if (_loading && _readings.isEmpty) const LinearProgressIndicator(),
+          if (_loading && _readings.isEmpty) const CardSkeleton(rows: 2, title: false, leading: false),
           if (_readingsError != null) ...[
             CareNotice(_readingsError!, warning: true),
             const SizedBox(height: 10),

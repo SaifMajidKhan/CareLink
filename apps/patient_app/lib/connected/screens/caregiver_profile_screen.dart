@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../data/api_client.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/care_save_bar.dart';
+import '../widgets/skeleton.dart';
 
 class CaregiverProfileScreen extends StatefulWidget {
   const CaregiverProfileScreen({
@@ -11,11 +13,15 @@ class CaregiverProfileScreen extends StatefulWidget {
     required this.api,
     required this.name,
     required this.onRenew,
+    this.onDelete,
   });
 
   final ApiClient api;
   final String name;
   final Future<void> Function(BuildContext) onRenew;
+
+  /// Opens the delete-account flow; the row is hidden when null.
+  final Future<void> Function()? onDelete;
 
   @override
   State<CaregiverProfileScreen> createState() => _CaregiverProfileScreenState();
@@ -102,7 +108,7 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
           children: [
             Text(widget.name, style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 12),
-            if (_loading) const LinearProgressIndicator(),
+            if (_loading) const CardSkeleton(rows: 1, title: false, leading: false),
             if (_loaded)
               CareCard(
                 child: Column(
@@ -152,6 +158,51 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
                   ),
                 ),
               ],
+            ],
+            if (widget.onDelete != null) ...[
+              const SizedBox(height: 28),
+              Text(
+                'ACCOUNT',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: AppTheme.muted,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: .6,
+                ),
+              ),
+              const SizedBox(height: 8),
+              CareCard(
+                padding: EdgeInsets.zero,
+                onTap: _saving ? null : widget.onDelete,
+                child: Padding(
+                  key: const ValueKey('caregiver-delete-account'),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.delete_outline_rounded, color: AppTheme.danger),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Delete my account',
+                              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                color: AppTheme.danger,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              'Removes your account and your connections. You will be asked to confirm.',
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ],
         ),

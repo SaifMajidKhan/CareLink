@@ -48,6 +48,12 @@ class _SignInScreenState extends State<SignInScreen> {
   String? _error;
   bool get _caregiver => widget.registrationRole == AccountRole.caregiver;
 
+  /// Creating a patient account with Google or Facebook ready: the email
+  /// form stays folded away until "Sign up with email" is tapped.
+  bool _emailOpen = false;
+  bool get _socialFirst =>
+      _register && !_caregiver && !_emailOpen && (_loadingProviders || _providers.values.any((on) => on));
+
   @override
   void initState() {
     super.initState();
@@ -232,7 +238,18 @@ class _SignInScreenState extends State<SignInScreen> {
                     style: const TextStyle(color: Color(0xFF64748B)),
                   ),
                   const SizedBox(height: 18),
-                  if (!_caregiver) ...[
+                  if (!_caregiver && _register && _emailOpen) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        key: const ValueKey('auth-use-social'),
+                        onPressed: _busy ? null : () => setState(() => _emailOpen = false),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: const Text('Use Google or Facebook instead'),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                  ] else if (!_caregiver) ...[
                     SocialSignInButtons(
                       available: _providers,
                       busy: _busy,
@@ -240,6 +257,19 @@ class _SignInScreenState extends State<SignInScreen> {
                       onSelected: _socialSubmit,
                     ),
                     const SizedBox(height: 12),
+                    if (_socialFirst)
+                      OutlinedButton.icon(
+                        key: const ValueKey('auth-use-email'),
+                        onPressed: _busy ? null : () => setState(() => _emailOpen = true),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                          backgroundColor: Colors.white,
+                          side: const BorderSide(color: Color(0xFFCBD5E1)),
+                        ),
+                        icon: const Icon(Icons.mail_outline_rounded),
+                        label: const Text('Sign up with email'),
+                      )
+                    else
                     const Row(
                       children: [
                         Expanded(child: Divider()),
@@ -255,6 +285,7 @@ class _SignInScreenState extends State<SignInScreen> {
                     ),
                     const SizedBox(height: 12),
                   ],
+                  if (!_socialFirst) ...[
                   if (_register) ...[
                     TextFormField(
                       key: const ValueKey('auth-name'),
@@ -311,9 +342,6 @@ class _SignInScreenState extends State<SignInScreen> {
                           Icons.lock_outline_rounded,
                           'password',
                         ).copyWith(
-                          helperText: _register
-                              ? 'Use at least 10 characters.'
-                              : null,
                           suffixIcon: IconButton(
                             tooltip: _showPassword
                                 ? 'Hide password'
@@ -327,14 +355,19 @@ class _SignInScreenState extends State<SignInScreen> {
                             ),
                           ),
                         ),
-                    validator: AuthValidation.password,
-                    onChanged: (_) => _edited('password'),
+                    validator: _register ? AuthValidation.newPassword : AuthValidation.password,
+                    onChanged: (_) {
+                      _edited('password');
+                      if (_register) setState(() {});
+                    },
                     onFieldSubmitted: (_) {
                       if (!_register) _submit();
                     },
                   ),
                   if (_register) ...[
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 10),
+                    _PasswordRules(value: _password.text),
+                    const SizedBox(height: 14),
                     TextFormField(
                       key: const ValueKey('auth-confirmation'),
                       controller: _confirmation,
@@ -354,6 +387,7 @@ class _SignInScreenState extends State<SignInScreen> {
                       onFieldSubmitted: (_) => _submit(),
                     ),
                   ],
+                  ],
                   const SizedBox(height: 20),
                   if (_error != null) ...[
                     Container(
@@ -369,6 +403,7 @@ class _SignInScreenState extends State<SignInScreen> {
                     ),
                     const SizedBox(height: 14),
                   ],
+                  if (!_socialFirst)
                   FilledButton(
                     onPressed: _busy ? null : _submit,
                     child: _busy
@@ -461,4 +496,61 @@ class _RoleChip extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Four small rules under the new password. Each dot turns into a green
+/// tick as soon as the password meets it.
+class _PasswordRules extends StatelessWidget {
+  const _PasswordRules({required this.value});
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      key: const ValueKey('password-rules'),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 6,
+        children: [
+          for (final (label, test) in AuthValidation.rules)
+            Builder(
+              builder: (context) {
+                final met = test(value);
+                return Semantics(
+                  label: '$label: ${met ? 'done' : 'not yet'}',
+                  child: ExcludeSemantics(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: 16,
+                          height: 16,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: met ? const Color(0xFF16A34A) : Colors.transparent,
+                            border: Border.all(color: met ? const Color(0xFF16A34A) : const Color(0xFFCBD5E1), width: 2),
+                          ),
+                          child: met ? const Icon(Icons.check_rounded, size: 11, color: Colors.white) : null,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          label,
+                          style: text.bodySmall?.copyWith(
+                            color: met ? const Color(0xFF15803D) : const Color(0xFF64748B),
+                            fontWeight: met ? FontWeight.w600 : FontWeight.w400,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
 }

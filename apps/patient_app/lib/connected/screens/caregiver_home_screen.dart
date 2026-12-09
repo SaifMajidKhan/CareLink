@@ -15,8 +15,10 @@ import 'caregiver_profile_screen.dart';
 import 'delete_account_screen.dart';
 import 'patient_request_screen.dart';
 import 'privacy_policy_screen.dart';
+import '../widgets/skeleton.dart';
+import '../widgets/heart_refresh.dart';
 
-enum _CaregiverMenu { profile, privacy, signOut, deleteAccount }
+enum _CaregiverMenu { profile, privacy, signOut }
 
 class CaregiverHomeScreen extends StatefulWidget {
   const CaregiverHomeScreen({
@@ -220,6 +222,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           api: widget.api,
           name: _name,
           onRenew: widget.onRenew,
+          onDelete: _deleteAccount,
         ),
       ),
     );
@@ -293,8 +296,6 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           context,
           MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
         );
-      case _CaregiverMenu.deleteAccount:
-        await _deleteAccount();
     }
   }
 
@@ -408,7 +409,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.8)),
+            style: text.bodySmall?.copyWith(color: const Color(0xFFCCFBF1)),
           ),
         ],
       ),
@@ -417,12 +418,9 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
       key: const ValueKey('caregiver-summary'),
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppTheme.teal, AppTheme.tealDark],
-        ),
+        // Same deep green as the patient's next-dose card.
+        color: AppTheme.tealDark,
+        borderRadius: BorderRadius.circular(22),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -435,7 +433,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           ),
           Text(
             CareFormat.longDate(DateTime.now()),
-            style: text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.8)),
+            style: text.bodySmall?.copyWith(color: const Color(0xFFCCFBF1)),
           ),
           const SizedBox(height: 14),
           Row(
@@ -498,42 +496,22 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
             itemBuilder: (_) => const [
               PopupMenuItem(
                 value: _CaregiverMenu.profile,
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.badge_outlined),
-                  title: Text('My profile'),
-                ),
-              ),
-              PopupMenuItem(
-                value: _CaregiverMenu.signOut,
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.logout_rounded),
-                  title: Text('Sign out'),
-                ),
+                child: _MenuRow(icon: Icons.badge_outlined, label: 'My profile'),
               ),
               PopupMenuItem(
                 value: _CaregiverMenu.privacy,
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.privacy_tip_outlined),
-                  title: Text('Privacy policy'),
-                ),
+                child: _MenuRow(icon: Icons.privacy_tip_outlined, label: 'Privacy policy'),
               ),
+              PopupMenuDivider(height: 9),
               PopupMenuItem(
-                key: ValueKey('caregiver-delete-account'),
-                value: _CaregiverMenu.deleteAccount,
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.delete_outline_rounded, color: AppTheme.danger),
-                  title: Text('Delete my account', style: TextStyle(color: AppTheme.danger)),
-                ),
+                value: _CaregiverMenu.signOut,
+                child: _MenuRow(icon: Icons.logout_rounded, label: 'Sign out'),
               ),
             ],
           ),
         ],
       ),
-      body: RefreshIndicator(
+      body: HeartRefresh(
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -544,9 +522,9 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
               const SizedBox(height: 12),
               _alertsCard(),
             ],
-            if (_loading) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
+            if (_loading && _connections.isEmpty && _error == null) ...[
+              const SizedBox(height: 8),
+              const CardSkeleton(rows: 3),
             ],
             if (_error != null) ...[
               const SizedBox(height: 12),
@@ -620,4 +598,25 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
       ),
     );
   }
+}
+
+/// One row of the menu: a teal icon and the label, in the app's style.
+class _MenuRow extends StatelessWidget {
+  const _MenuRow({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, size: 22, color: AppTheme.tealDark),
+      const SizedBox(width: 14),
+      Flexible(
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600, color: AppTheme.ink),
+        ),
+      ),
+    ],
+  );
 }

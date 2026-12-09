@@ -8,6 +8,8 @@ import '../widgets/care_empty_state.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/health_colors.dart';
 import 'reading_form.dart';
+import '../widgets/skeleton.dart';
+import '../widgets/heart_refresh.dart';
 
 class ReadingsScreen extends StatefulWidget {
   const ReadingsScreen({super.key, required this.store});
@@ -151,13 +153,13 @@ class _ReadingsScreenState extends State<ReadingsScreen> {
     final text = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Health readings')),
-      body: RefreshIndicator(
+      body: HeartRefresh(
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
           children: [
-            if (_busy) const LinearProgressIndicator(minHeight: 2),
+            if (_busy && _rows.isEmpty) const CardSkeleton(rows: 4),
             if (_error != null) ...[
               const SizedBox(height: 8),
               CareNotice(_error!, error: true),

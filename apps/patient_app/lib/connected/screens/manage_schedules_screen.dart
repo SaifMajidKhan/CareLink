@@ -8,6 +8,8 @@ import '../widgets/care_card.dart';
 import '../widgets/care_empty_state.dart';
 import '../widgets/care_notice.dart';
 import 'schedule_form.dart';
+import '../widgets/skeleton.dart';
+import '../widgets/heart_refresh.dart';
 
 enum _MedicineAction { important, endDate, stop, delete }
 
@@ -437,13 +439,13 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
         const SizedBox(width: 8),
       ],
     ),
-    body: RefreshIndicator(
+    body: HeartRefresh(
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
         children: [
-          if (_busy) const LinearProgressIndicator(),
+          if (_busy && _rows.isEmpty) const CardSkeleton(rows: 3, title: false),
           if (_error != null) ...[
             CareNotice(_error!, error: true),
             const SizedBox(height: 16),

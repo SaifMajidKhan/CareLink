@@ -148,8 +148,8 @@ The phone communicates with the API and never receives database credentials. Pro
 ## Android identity and social-login status
 
 - App name: **CareLink**.
-- Intended permanent application ID: **`com.carelinkteam.patient`**.
-- Google Android registration and Meta Android platform settings were updated for this package, as confirmed by the user.
+- Permanent application ID: **`com.salo.carelink`** (renamed from `com.carelinkteam.patient` before the first Play upload).
+- Google Android OAuth clients and the Meta Android platform settings must list `com.salo.carelink` with the debug, upload and Play App Signing certificates.
 - The APK package/activity and signing certificate were checked. The debug APK is installed and starts on the emulator.
 - The native Google account picker opens in the new app, as confirmed by the user. Choosing an account, returning to Today and staying signed in after reopening are still awaiting confirmation.
 - Both deployed native endpoints are enabled and reject invalid credentials with HTTP 401. These checks do not establish successful real-account login.

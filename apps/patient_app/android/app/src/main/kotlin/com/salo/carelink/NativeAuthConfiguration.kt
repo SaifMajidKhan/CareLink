@@ -1,4 +1,4 @@
-package com.carelinkteam.patient
+package com.salo.carelink
 
 import android.content.res.Resources
 import io.flutter.embedding.engine.FlutterEngine

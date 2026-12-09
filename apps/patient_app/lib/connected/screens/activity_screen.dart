@@ -13,6 +13,8 @@ import '../widgets/care_notice.dart';
 import '../widgets/health_setup_guide.dart';
 import 'privacy_policy_screen.dart';
 import '../widgets/report_charts.dart';
+import '../widgets/heart_refresh.dart';
+import '../widgets/skeleton.dart';
 
 enum _State { loading, unavailable, needsUpdate, notConnected, connected, failed }
 
@@ -150,19 +152,14 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('Activity & vitals'),
-      actions: [
-        if (_state == _State.connected)
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: _busy ? null : _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-      ],
     ),
-    body: ListView(
+    body: HeartRefresh(
+      onRefresh: _load,
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
       children: [
-        if (_busy) ...[const LinearProgressIndicator(), const SizedBox(height: 12)],
+        if (_busy && _state == _State.loading) const CardSkeleton(rows: 3, title: false),
         ...switch (_state) {
           _State.loading => const <Widget>[],
           _State.unavailable => [
@@ -205,6 +202,7 @@ class _ActivityScreenState extends State<ActivityScreen> with WidgetsBindingObse
           _State.connected => _connected(context, _summary!),
         },
       ],
+    ),
     ),
   );
 

@@ -31,6 +31,7 @@ import '../widgets/care_notice.dart';
 import '../widgets/connected_dose_card.dart';
 import '../../core/theme/app_theme.dart';
 import '../utils/care_format.dart';
+import '../widgets/heart_refresh.dart';
 
 enum _DoseAction { record, resolveUpload, snooze }
 
@@ -153,6 +154,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   bool _refreshAgain = false;
 
+  /// The last refresh could not reach the internet; cleared on the next success.
+  bool _offline = false;
+
   Future<void> _refresh() async {
     if (_busy) {
       // A refresh is already running (for example the 60-second timer).
@@ -163,7 +167,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _busy = true);
     String? message;
-    var expired = false;
+    var expired = false, offline = false;
     final start = dayKey(DateTime.now().subtract(const Duration(days: 30)));
     final end = dayKey(DateTime.now().add(const Duration(days: 7)));
     try {
@@ -176,6 +180,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     } on ApiFailure catch (e) {
       if (e.status == 401) {
         expired = true; // Shown as a banner with a button, not as an error.
+      } else if (e.isOffline) {
+        offline = true; // A slim grey line; saved data stays on screen.
       } else {
         message = e.toString();
       }
@@ -217,6 +223,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           _pendingCount = pending.length;
           _updated = cached?['updated'];
           _message = message;
+          _offline = offline;
           _signInExpired = expired;
         });
       }
@@ -837,6 +844,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         onActivity: _activity,
         onReadings: _openReadings,
         onReports: _reports,
+        loading: _busy && _updated == null,
       ),
       3 => ProfileView(
         user: _profileData,
@@ -894,7 +902,37 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         bottom: false,
         child: Column(
         children: [
-          if (_busy) const LinearProgressIndicator(minHeight: 2),
+          if (_offline && !_signInExpired)
+            Padding(
+              key: const ValueKey('offline-line'),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Semantics(
+                liveRegion: true,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEEF2F5),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.cloud_off_rounded, size: 16, color: AppTheme.muted),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'Offline · showing saved data',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppTheme.muted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           if (_signInExpired)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -924,7 +962,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               ),
             ),
           Expanded(
-            child: RefreshIndicator(
+            child: HeartRefresh(
               onRefresh: _refresh,
               child: AnimatedSwitcher(
                 duration: Duration(

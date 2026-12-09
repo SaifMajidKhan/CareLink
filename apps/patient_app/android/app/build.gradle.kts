@@ -32,7 +32,7 @@ val facebookConfigured = facebookAppId.matches(Regex("[0-9]+")) &&
     facebookClientToken.isNotEmpty()
 
 android {
-    namespace = "com.carelinkteam.patient"
+    namespace = "com.salo.carelink"
     // Health Connect (package `health` 14) needs compileSdk 37. targetSdk is unchanged.
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
@@ -49,7 +49,7 @@ android {
 
     defaultConfig {
         // Stable patient-app identity. Keep this ID for future Play Store updates.
-        applicationId = "com.carelinkteam.patient"
+        applicationId = "com.salo.carelink"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Health Connect needs Android 8.0 (API 26) or newer.

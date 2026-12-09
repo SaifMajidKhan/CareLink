@@ -453,20 +453,24 @@ class _PrescriptionScanScreenState extends State<PrescriptionScanScreen>
                 child: Row(
                   children: [
                     Expanded(
+                      flex: 2,
                       child: OutlinedButton.icon(
+                        key: const ValueKey('scan-retake'),
                         onPressed: _reading ? null : _retake,
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,
                           side: const BorderSide(color: Color(0xFF4B6461)),
                           minimumSize: const Size.fromHeight(52),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                         ),
                         icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('Retake'),
+                        // One line always, even with large text: it shrinks instead of wrapping.
+                        label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Retake', maxLines: 1)),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      flex: 2,
+                      flex: 3,
                       child: FilledButton.icon(
                         key: const ValueKey('scan-read'),
                         onPressed: _reading || _left == 0 ? null : _read,
@@ -474,9 +478,13 @@ class _PrescriptionScanScreenState extends State<PrescriptionScanScreen>
                           backgroundColor: const Color(0xFF14B8A6),
                           foregroundColor: _dark,
                           minimumSize: const Size.fromHeight(52),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                         ),
                         icon: const Icon(Icons.auto_awesome_outlined),
-                        label: Text(_reading ? 'Reading…' : 'Read prescription'),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(_reading ? 'Reading…' : 'Read prescription', maxLines: 1),
+                        ),
                       ),
                     ),
                   ],

@@ -4,8 +4,13 @@ import 'dart:io';
 
 class ApiFailure implements Exception {
   ApiFailure(this.message, [this.status = 0, this.fieldErrors = const {}]);
+  /// Shown when the phone has no internet or the server cannot be reached.
+  static const offline = 'No internet connection.';
+
   final String message;
   final int status;
+
+  bool get isOffline => message == offline;
   final Map<String, String> fieldErrors;
 
   factory ApiFailure.response(int status, dynamic payload) {
@@ -102,9 +107,7 @@ class ApiClient {
         'CareLink is taking longer to respond. Please try again shortly.',
       );
     } catch (_) {
-      throw ApiFailure(
-        'Cannot reach the server. Check your connection and server address.',
-      );
+      throw ApiFailure(ApiFailure.offline);
     } finally {
       client.close(force: true);
     }

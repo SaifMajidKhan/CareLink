@@ -144,6 +144,18 @@ class AppTheme {
         side: const BorderSide(color: border),
       ),
     ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shadowColor: const Color(0x33115E59),
+      position: PopupMenuPosition.under,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: border),
+      ),
+      textStyle: const TextStyle(color: ink, fontSize: 15, fontWeight: FontWeight.w600),
+    ),
     dividerTheme: const DividerThemeData(color: border, thickness: 1, space: 1),
     dialogTheme: DialogThemeData(
       backgroundColor: Colors.white,
