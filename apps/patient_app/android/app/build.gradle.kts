@@ -14,6 +14,17 @@ fun nativeAuthValue(name: String): String =
     (System.getenv("CARELINK_$name") ?: nativeAuth.getProperty(name, ""))
         .trim().removeSurrounding("\"").removeSurrounding("'")
 
+// Release signing key. It lives outside the repo, in a private folder made by
+// tool/create_upload_key.ps1 (default: <your user folder>/CareLink-Keys).
+// Set CARELINK_KEY_PROPERTIES to use a different key.properties file.
+val uploadKey = Properties().apply {
+    val path = System.getenv("CARELINK_KEY_PROPERTIES")
+        ?: "${System.getProperty("user.home")}/CareLink-Keys/key.properties"
+    val settings = file(path)
+    if (settings.exists()) settings.inputStream().use { load(it) }
+}
+val hasUploadKey = uploadKey.getProperty("storeFile", "").isNotBlank()
+
 val googleServerClientId = nativeAuthValue("GOOGLE_SERVER_CLIENT_ID")
 val facebookAppId = nativeAuthValue("FACEBOOK_APP_ID")
 val facebookClientToken = nativeAuthValue("FACEBOOK_CLIENT_TOKEN")
@@ -57,11 +68,28 @@ android {
         resValue("bool", "carelink_facebook_configured", facebookConfigured.toString())
     }
 
+    signingConfigs {
+        create("upload") {
+            if (hasUploadKey) {
+                storeFile = file(uploadKey.getProperty("storeFile"))
+                storePassword = uploadKey.getProperty("storePassword")
+                keyAlias = uploadKey.getProperty("keyAlias")
+                keyPassword = uploadKey.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Play Store builds use the private upload key. Without it (for
+            // example on a teammate's PC) release builds fall back to the debug
+            // key, which Google Play will not accept.
+            signingConfig = if (hasUploadKey) {
+                signingConfigs.getByName("upload")
+            } else {
+                logger.warn("CareLink: no upload key found, release build is signed with the DEBUG key.")
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

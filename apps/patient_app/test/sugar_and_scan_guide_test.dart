@@ -27,7 +27,7 @@ void main() {
     await show(tester, ReadingForm(api: api, initialKind: 'glucose'));
     expect(find.byType(SugarMeterGuide), findsOneWidget);
     expect(find.byKey(const ValueKey('sugar-screen')), findsOneWidget);
-    expect(find.text('The big number on your sugar meter'), findsOneWidget);
+    expect(find.text("Your meter's big number"), findsOneWidget);
 
     await tester.showKeyboard(find.byKey(const ValueKey('reading-value')));
     await tester.pumpAndSettle();

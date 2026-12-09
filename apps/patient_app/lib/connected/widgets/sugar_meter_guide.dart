@@ -35,8 +35,8 @@ class SugarMeterGuide extends StatelessWidget {
           )
         : (
             'HOW TO READ IT',
-            'The big number on your sugar meter',
-            'Most meters show mg/dL, like 118. If yours shows a number with a dot, like 6.5, choose mmol/L.',
+            "Your meter's big number",
+            'Has a dot, like 6.5? Choose mmol/L below.',
           );
     final meter = Semantics(
       image: true,

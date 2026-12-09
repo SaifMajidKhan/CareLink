@@ -32,6 +32,21 @@ class HealthView extends StatelessWidget {
     return rows;
   }
 
+  /// The latest reading of each of the last 7 days (today last); null when
+  /// that day has none. [rows] must be newest first.
+  static List<Map<String, dynamic>?> week(List<Map<String, dynamic>> rows, DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    final days = List<Map<String, dynamic>?>.filled(7, null);
+    for (final row in rows) {
+      final at = DateTime.tryParse('${row['measured_at']}')?.toLocal();
+      if (at == null || num.tryParse('${row['value']}') == null) continue;
+      final ago = today.difference(DateTime(at.year, at.month, at.day)).inDays;
+      if (ago < 0 || ago > 6) continue;
+      days[6 - ago] ??= row;
+    }
+    return days;
+  }
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -60,12 +75,12 @@ class HealthView extends StatelessWidget {
           color: HealthColors.pressure,
           icon: Icons.monitor_heart_outlined,
           label: 'Blood pressure',
-          value: bp.isEmpty ? null : '${CareFormat.number(bp.first['value'])}/${CareFormat.number(bp.first['secondary'])}',
-          unit: 'mmHg',
-          detail: bp.isEmpty
-              ? 'No readings yet. Tap + Blood pressure to add one.'
-              : '${bp.first['pulse'] is num ? 'Pulse ${CareFormat.number(bp.first['pulse'])} · ' : ''}${stamp(bp.first)}',
-          trend: [for (final r in bp.take(7).toList().reversed) (num.tryParse('${r['value']}') ?? 0).toDouble()],
+          latest: bp.isEmpty ? null : bp.first,
+          unit: (_) => 'mmHg',
+          value: (r) => '${CareFormat.number(r['value'])}/${CareFormat.number(r['secondary'])}',
+          detail: (r) => '${r['pulse'] is num ? 'Pulse ${CareFormat.number(r['pulse'])} · ' : ''}${stamp(r)}',
+          empty: 'No readings yet. Tap + Blood pressure to add one.',
+          week: week(bp, DateTime.now()),
           onTap: onReadings,
         ),
         const SizedBox(height: 10),
@@ -74,10 +89,12 @@ class HealthView extends StatelessWidget {
           color: HealthColors.sugar,
           icon: Icons.water_drop_outlined,
           label: 'Sugar',
-          value: sugar.isEmpty ? null : CareFormat.number(sugar.first['value']),
-          unit: sugar.isEmpty ? 'mg/dL' : '${sugar.first['unit']}',
-          detail: sugar.isEmpty ? 'No readings yet. Tap + Sugar to add one.' : stamp(sugar.first),
-          trend: [for (final r in sugar.take(7).toList().reversed) (num.tryParse('${r['value']}') ?? 0).toDouble()],
+          latest: sugar.isEmpty ? null : sugar.first,
+          unit: (r) => '${r['unit'] ?? 'mg/dL'}',
+          value: (r) => CareFormat.number(r['value']),
+          detail: stamp,
+          empty: 'No readings yet. Tap + Sugar to add one.',
+          week: week(sugar, DateTime.now()),
           onTap: onReadings,
         ),
         const SizedBox(height: 10),
@@ -200,82 +217,136 @@ class _Badge extends StatelessWidget {
   );
 }
 
-class _ReadingCard extends StatelessWidget {
+class _ReadingCard extends StatefulWidget {
   const _ReadingCard({
     super.key,
     required this.color,
     required this.icon,
     required this.label,
-    required this.value,
+    required this.latest,
     required this.unit,
+    required this.value,
     required this.detail,
-    required this.trend,
+    required this.empty,
+    required this.week,
     required this.onTap,
   });
   final HealthColor color;
   final IconData icon;
-  final String label, unit, detail;
-  final String? value;
-  final List<double> trend;
+  final String label, empty;
+  final Map<String, dynamic>? latest;
+  final String Function(Map<String, dynamic>) unit, value, detail;
+  final List<Map<String, dynamic>?> week;
   final VoidCallback onTap;
+
+  @override
+  State<_ReadingCard> createState() => _ReadingCardState();
+}
+
+class _ReadingCardState extends State<_ReadingCard> {
+  /// The candle the user tapped; null shows the latest reading.
+  int? _picked;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final top = trend.isEmpty ? 1.0 : trend.reduce((a, b) => a > b ? a : b);
+    final picked = _picked == null ? null : widget.week[_picked!];
+    final shown = picked ?? widget.latest;
+    // The highlighted candle: the tapped one, or the day of the latest reading.
+    final lit = _picked ?? widget.week.lastIndexWhere((day) => day != null);
     return CareCard(
       padding: const EdgeInsets.all(14),
-      onTap: onTap,
+      onTap: widget.onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              _Badge(color: color, icon: icon),
+              _Badge(color: widget.color, icon: widget.icon),
               const SizedBox(width: 10),
-              Expanded(child: Text(label, style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
+              Expanded(child: Text(widget.label, style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
               const Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
             ],
           ),
           const SizedBox(height: 8),
-          if (value != null)
+          if (shown != null)
             Text.rich(
               TextSpan(
-                text: value,
+                text: widget.value(shown),
                 style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
-                children: [TextSpan(text: '  $unit', style: text.bodyMedium?.copyWith(color: AppTheme.muted))],
+                children: [TextSpan(text: '  ${widget.unit(shown)}', style: text.bodyMedium?.copyWith(color: AppTheme.muted))],
               ),
             ),
-          Text(detail, style: text.bodySmall?.copyWith(color: AppTheme.muted)),
-          if (trend.length > 1) ...[
-            const SizedBox(height: 10),
-            ExcludeSemantics(
-              child: SizedBox(
-                height: 40,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    for (var i = 0; i < trend.length; i++)
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2.5),
-                          child: FractionallySizedBox(
-                            heightFactor: top <= 0 ? 0.1 : (trend[i] / top).clamp(0.1, 1.0),
-                            alignment: Alignment.bottomCenter,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: i == trend.length - 1 ? color.main : const Color(0xFFDDE5E8),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
-                          ),
-                        ),
+          Text(
+            shown == null ? widget.empty : widget.detail(shown),
+            style: text.bodySmall?.copyWith(color: AppTheme.muted),
+          ),
+          const SizedBox(height: 12),
+          _WeekCandles(
+            week: widget.week,
+            color: widget.color,
+            lit: lit < 0 ? null : lit,
+            onPick: (i) => setState(() => _picked = _picked == i ? null : i),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Seven candles, one per day (oldest left, today right). The highlighted day
+/// is dark, the others light; days without a reading stay as a low grey stub.
+/// Tapping a day with a reading shows it above.
+class _WeekCandles extends StatelessWidget {
+  const _WeekCandles({required this.week, required this.color, required this.lit, required this.onPick});
+  final List<Map<String, dynamic>?> week;
+  final HealthColor color;
+  final int? lit;
+  final ValueChanged<int> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final values = [for (final day in week) day == null ? null : num.tryParse('${day['value']}')?.toDouble()];
+    final known = values.whereType<double>().toList();
+    final low = known.isEmpty ? 0.0 : known.reduce((a, b) => a < b ? a : b);
+    final high = known.isEmpty ? 0.0 : known.reduce((a, b) => a > b ? a : b);
+    const stub = 6.0, tallest = 40.0, shortest = 18.0;
+    double heightOf(double v) =>
+        high == low ? tallest * 0.7 : shortest + (tallest - shortest) * (v - low) / (high - low);
+    return SizedBox(
+      key: const ValueKey('week-candles'),
+      height: tallest,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (var i = 0; i < 7; i++)
+            Expanded(
+              child: Semantics(
+                button: values[i] != null,
+                label: values[i] == null ? 'No reading' : 'Show this day',
+                child: GestureDetector(
+                  key: ValueKey('candle-$i'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: values[i] == null ? null : () => onPick(i),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      height: values[i] == null ? stub : heightOf(values[i]!),
+                      decoration: BoxDecoration(
+                        color: values[i] == null
+                            ? const Color(0xFFEEF2F5)
+                            : i == lit
+                            ? color.main
+                            : color.main.withValues(alpha: 0.28),
+                        borderRadius: BorderRadius.circular(6),
                       ),
-                  ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ],
         ],
       ),
     );

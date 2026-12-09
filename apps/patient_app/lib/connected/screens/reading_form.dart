@@ -394,33 +394,42 @@ class _ReadingFormState extends State<ReadingForm> {
                         ),
                       ],
                     ] else ...[
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: _sugarInput()),
-                          const SizedBox(width: 8),
-                          SegmentedButton<String>(
-                            key: const ValueKey('reading-unit'),
-                            showSelectedIcon: false,
-                            direction: Axis.vertical,
-                            style: const ButtonStyle(
-                              visualDensity: VisualDensity(horizontal: -2, vertical: -4),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      _sugarInput(),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<String>(
+                          key: const ValueKey('reading-unit'),
+                          showSelectedIcon: true,
+                          style: ButtonStyle(
+                            minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+                            textStyle: const WidgetStatePropertyAll(
+                              TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                             ),
-                            segments: const [
-                              ButtonSegment(value: 'mg/dL', label: Text('mg/dL')),
-                              ButtonSegment(value: 'mmol/L', label: Text('mmol/L')),
-                            ],
-                            selected: {_unit},
-                            onSelectionChanged: _busy
-                                ? null
-                                : (value) => setState(() {
-                                    _unit = value.first;
-                                    _value.clear();
-                                    _error = null;
-                                  }),
+                            foregroundColor: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.selected) ? Colors.white : AppTheme.ink,
+                            ),
+                            backgroundColor: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.selected) ? AppTheme.tealDark : Colors.white,
+                            ),
+                            side: const WidgetStatePropertyAll(BorderSide(color: AppTheme.border, width: 1.5)),
+                            shape: WidgetStatePropertyAll(
+                              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            ),
                           ),
-                        ],
+                          segments: const [
+                            ButtonSegment(value: 'mg/dL', label: Text('mg/dL')),
+                            ButtonSegment(value: 'mmol/L', label: Text('mmol/L')),
+                          ],
+                          selected: {_unit},
+                          onSelectionChanged: _busy
+                              ? null
+                              : (value) => setState(() {
+                                  _unit = value.first;
+                                  _value.clear();
+                                  _error = null;
+                                }),
+                        ),
                       ),
                       if (_unit == 'mmol/L' && _sugarMg != null) ...[
                         const SizedBox(height: 8),
