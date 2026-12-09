@@ -1,4 +1,5 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from app.api.auth import router as auth_router
 from app.api.medications import router as medications_router
 from app.api.schedules import router as schedules_router
@@ -13,6 +14,10 @@ from app.api.caregiver_alerts import (
 )
 from app.database import check_database_connection
 from app.core.cors import configure_cors
+from app.core.validation_errors import (
+    request_validation_exception_handler,
+)
+from app.core.openapi import configure_openapi
 
 app = FastAPI(
     title="CareLink API",
@@ -25,6 +30,11 @@ app = FastAPI(
 
 configure_cors(app)
 
+app.add_exception_handler(
+    RequestValidationError,
+    request_validation_exception_handler,
+)
+
 app.include_router(auth_router)
 app.include_router(medications_router)
 app.include_router(schedules_router)
@@ -33,6 +43,7 @@ app.include_router(analytics_router)
 app.include_router(caregivers_router)
 app.include_router(caregiver_dashboard_router)
 app.include_router(caregiver_alerts_router)
+configure_openapi(app)
 
 
 @app.get("/")

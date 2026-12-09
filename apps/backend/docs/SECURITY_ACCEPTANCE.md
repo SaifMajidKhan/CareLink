@@ -134,7 +134,7 @@ Testing includes schema validation, service behavior, API authentication and aut
 | Scalability | Pagination, workload limits and production-scale performance testing remain integration considerations. |
 | CORS | CORS restricts browser access and is not a substitute for authentication. Unexpected server errors may omit CORS headers. |
 | Validation | Some application-level validation rules are not duplicated as database constraints. |
-| Error handling | Unexpected failures require sanitized operational logging and monitoring. Request validation responses require review for sensitive input disclosure before public deployment. |
+| Error handling | Unexpected failures require sanitized operational logging and monitoring. Request validation responses are now sanitized. Operational logging and other error paths still require independent review before public deployment. |
 | Repository history | Historical credential-like values require review and rotation wherever reused. Filename checks do not establish that all repository content is secret-free. |
 | Risk assessment | The standalone risk engine is rule-based decision support, not a clinically validated prediction system. |
 | Alert delivery | Alert generation is explicitly triggered through the backend workflow; external push delivery and background scheduling require integration. |
@@ -164,3 +164,30 @@ The verified implementation baseline is suitable for controlled development, aca
 Production deployment and processing of real patient information require additional security, privacy, operational and clinical review.
 
 Any subsequent changes to the security-sensitive implementation must undergo regression testing and appropriate review.
+
+## Final Standalone Acceptance Update
+
+The subsequent validation-response hardening milestone
+resolved the confirmed disclosure of rejected request values.
+
+The centralized request validation handler now returns
+controlled error types, recognized field locations and safe
+messages without rejected input or raw validation context.
+
+The exported OpenAPI specification documents both sanitized
+request validation errors and string-based business-rule errors.
+
+Final regression verification:
+
+- Complete automated suite: 757 passing cases.
+- Non-PostgreSQL tests: 713 passing cases.
+- PostgreSQL integration tests: 44 passing cases.
+- New validation security and OpenAPI tests: 40 passing cases.
+- API operations: 29.
+- API version: 0.2.0.
+
+The original 717-test implementation baseline is retained
+above as historical verification evidence.
+
+Standalone backend acceptance does not establish production
+readiness, clinical validity or successful team integration.

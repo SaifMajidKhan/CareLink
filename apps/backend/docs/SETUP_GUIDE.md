@@ -607,7 +607,7 @@ python -m pytest --collect-only -q
 Expected standalone baseline:
 
 ```text
-717 tests collected
+757 tests collected
 ```
 
 ### 11.3 Run non-PostgreSQL tests
@@ -619,7 +619,7 @@ python -m pytest -m "not postgresql" -q --tb=short
 Expected standalone baseline:
 
 ```text
-673 passed, 44 deselected
+713 passed, 44 deselected
 ```
 
 The backend environment configuration must still be available because application modules are imported during testing.
@@ -633,7 +633,7 @@ python -m pytest -m postgresql -q --tb=short
 Expected standalone baseline:
 
 ```text
-44 passed, 673 deselected
+44 passed, 713 deselected
 ```
 
 The PostgreSQL service must be running, and the dedicated test database must be migrated.
@@ -647,7 +647,7 @@ python -m pytest -q --tb=short
 Expected standalone baseline:
 
 ```text
-717 passed
+757 passed
 ```
 
 Test execution time depends on hardware, database performance and password hashing workloads.

@@ -36,11 +36,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -78,11 +85,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -120,11 +134,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -216,11 +237,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -269,11 +297,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -325,11 +360,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -373,11 +415,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -431,11 +480,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -481,11 +537,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -549,11 +612,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -609,11 +679,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -665,11 +742,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -786,11 +870,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -840,11 +931,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -920,11 +1018,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -969,11 +1074,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -1036,11 +1148,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -1083,11 +1202,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -1136,11 +1262,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -1185,11 +1318,18 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Request validation or business-rule error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BusinessRuleError"
+                    }
+                  ]
                 }
               }
             }
@@ -1594,7 +1734,11 @@
           }
         },
         "type": "object",
-        "title": "HTTPValidationError"
+        "title": "HTTPValidationError",
+        "required": [
+          "detail"
+        ],
+        "additionalProperties": false
       },
       "MedicationCreate": {
         "properties": {
@@ -2052,13 +2196,6 @@
           "type": {
             "type": "string",
             "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
           }
         },
         "type": "object",
@@ -2067,7 +2204,21 @@
           "msg",
           "type"
         ],
-        "title": "ValidationError"
+        "title": "ValidationError",
+        "additionalProperties": false
+      },
+      "BusinessRuleError": {
+        "title": "BusinessRuleError",
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "additionalProperties": false
       }
     },
     "securitySchemes": {

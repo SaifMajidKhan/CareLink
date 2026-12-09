@@ -661,7 +661,7 @@ Request validation errors may use an array of validation objects.
 
 Clients must support both formats.
 
-Do not log complete validation responses, credentials, access tokens or sensitive patient information. Validation responses can contain submitted input values.
+Do not log complete validation responses, credentials, access tokens or sensitive patient information. Request validation responses are sanitized and contain only controlled error types, recognized locations and safe messages. Rejected input values and raw validation context are not returned.
 
 ## 12. Recommended Integration Workflows
 
