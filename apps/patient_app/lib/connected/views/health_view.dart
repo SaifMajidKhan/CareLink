@@ -16,11 +16,14 @@ class HealthView extends StatelessWidget {
     required this.onReadings,
     required this.onReports,
     this.steps,
+    this.heartRate,
+    this.heartAt,
   });
 
   /// Readings downloaded to the phone, any order.
   final List<Map<String, dynamic>> readings;
-  final int? steps;
+  final int? steps, heartRate;
+  final DateTime? heartAt;
   final VoidCallback onBloodPressure, onSugar, onActivity, onReadings, onReports;
 
   List<Map<String, dynamic>> _of(String kind) {
@@ -78,29 +81,40 @@ class HealthView extends StatelessWidget {
           onTap: onReadings,
         ),
         const SizedBox(height: 10),
-        CareCard(
-          key: const ValueKey('health-steps'),
-          padding: const EdgeInsets.all(14),
-          onTap: onActivity,
-          child: Row(
-            children: [
-              _Badge(color: HealthColors.steps, icon: Icons.directions_walk_rounded),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Steps and heart rate', style: text.titleSmall?.copyWith(color: HealthColors.steps.main, fontWeight: FontWeight.w700)),
-                    Text(
-                      steps == null ? 'Connect Health Connect to see them' : '${CareFormat.count(steps!)} steps today',
-                      style: text.bodyMedium,
-                    ),
-                  ],
-                ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _SmallCard(
+                key: const ValueKey('health-steps'),
+                color: HealthColors.steps,
+                icon: Icons.directions_walk_rounded,
+                label: 'Steps',
+                value: steps == null ? 'Connect' : CareFormat.count(steps!),
+                action: steps == null,
+                detail: steps == null ? 'Turn on Health Connect to see steps' : 'Goal 6,000',
+                progress: steps == null ? null : (steps! / 6000).clamp(0.0, 1.0),
+                onTap: onActivity,
               ),
-              const Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
-            ],
-          ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _SmallCard(
+                key: const ValueKey('health-heart'),
+                color: HealthColors.heart,
+                icon: Icons.favorite_border_rounded,
+                label: 'Heart rate',
+                value: heartRate == null ? (steps == null ? 'Connect' : '—') : '$heartRate bpm',
+                action: heartRate == null && steps == null,
+                detail: heartRate == null
+                    ? 'From your watch or phone'
+                    : heartAt == null
+                    ? 'Latest'
+                    : 'Latest · ${CareFormat.time(heartAt!)}',
+                onTap: onActivity,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 10),
         CareCard(
@@ -124,7 +138,20 @@ class HealthView extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            const Icon(Icons.link_rounded, size: 15, color: AppTheme.muted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Steps and heart rate come from Health Connect',
+                style: text.bodySmall?.copyWith(color: AppTheme.muted),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
@@ -145,15 +172,16 @@ class _AddButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => FilledButton.icon(
-    style: FilledButton.styleFrom(
-      backgroundColor: color.tint,
-      foregroundColor: color.main,
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    style: OutlinedButton.styleFrom(
+      backgroundColor: Colors.white,
+      foregroundColor: AppTheme.ink,
+      side: const BorderSide(color: AppTheme.border),
       minimumSize: const Size.fromHeight(48),
       textStyle: const TextStyle(fontWeight: FontWeight.w700),
     ),
     onPressed: onTap,
-    icon: const Icon(Icons.add_rounded),
+    icon: Icon(Icons.add_rounded, color: color.main),
     label: Text(label),
   );
 }
@@ -205,7 +233,7 @@ class _ReadingCard extends StatelessWidget {
             children: [
               _Badge(color: color, icon: icon),
               const SizedBox(width: 10),
-              Expanded(child: Text(label, style: text.titleSmall?.copyWith(color: color.main, fontWeight: FontWeight.w700))),
+              Expanded(child: Text(label, style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
               const Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
             ],
           ),
@@ -236,7 +264,7 @@ class _ReadingCard extends StatelessWidget {
                             alignment: Alignment.bottomCenter,
                             child: Container(
                               decoration: BoxDecoration(
-                                color: i == trend.length - 1 ? color.main : color.main.withValues(alpha: .3),
+                                color: i == trend.length - 1 ? color.main : const Color(0xFFDDE5E8),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                             ),
@@ -248,6 +276,82 @@ class _ReadingCard extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SmallCard extends StatelessWidget {
+  const _SmallCard({
+    super.key,
+    required this.color,
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.detail,
+    required this.onTap,
+    this.progress,
+    this.action = false,
+  });
+  final HealthColor color;
+  final IconData icon;
+  final String label, value, detail;
+  final double? progress;
+  final VoidCallback onTap;
+
+  /// The value is a call to action, like "Connect".
+  final bool action;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return CareCard(
+      padding: const EdgeInsets.all(14),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(color: color.tint, borderRadius: BorderRadius.circular(10)),
+                child: Icon(icon, size: 17, color: color.main),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: text.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: action ? AppTheme.tealDark : null,
+              ),
+            ),
+          ),
+          if (progress != null) ...[
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(value: progress, minHeight: 6, color: color.main, backgroundColor: color.tint),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodySmall?.copyWith(color: AppTheme.muted)),
         ],
       ),
     );

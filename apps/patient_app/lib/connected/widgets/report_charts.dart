@@ -9,23 +9,28 @@ import '../utils/care_format.dart';
 /// Chart colours. Statuses are also named in words (legend and screen-reader
 /// labels), so colour is never the only signal.
 class ReportColors {
-  static const taken = AppTheme.teal;
-  static const skipped = Color(0xFFF59E0B);
-  static const unconfirmed = Color(0xFFCBD5E1);
-  static const systolic = AppTheme.teal;
-  static const diastolic = Color(0xFF6366F1);
+  static const taken = AppTheme.tealDark;
+  static const skipped = Color(0xFFE0A33B);
+  static const unconfirmed = Color(0xFFD5DEE6);
+  static const systolic = AppTheme.tealDark;
+  static const diastolic = Color(0xFF7C83DB);
+  static const grid = Color(0xFFE8EEF0);
+  static const axis = Color(0xFF8A9AA8);
 }
 
-/// One stacked bar per day: taken (bottom), skipped, not confirmed (top).
+/// One stacked bar per day: taken (bottom), skipped, not confirmed (top),
+/// with light grid lines and, for a week or less, "taken of due" on top.
 class DailyDoseChart extends StatelessWidget {
   const DailyDoseChart({super.key, required this.days});
   final List<DayCount> days;
 
   @override
   Widget build(BuildContext context) {
-    final most = days.fold<int>(0, (m, d) => math.max(m, d.due));
-    final weekly = days.length <= 7;
-    final style = Theme.of(context).textTheme.bodySmall;
+    final most = math.max(1, days.fold<int>(0, (m, d) => math.max(m, d.due)));
+    final few = days.length <= 7;
+    final text = Theme.of(context).textTheme;
+    final axis = text.labelSmall?.copyWith(color: ReportColors.axis);
+    final today = DateUtils.dateOnly(DateTime.now());
     return Semantics(
       container: true,
       label: [
@@ -35,36 +40,88 @@ class DailyDoseChart extends StatelessWidget {
       ].join('. '),
       child: ExcludeSemantics(
         child: SizedBox(
-          height: 150,
+          height: 180,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (var i = 0; i < days.length; i++)
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: weekly ? 5 : 1),
-                    child: Column(
+              // Y axis: 0 and the most doses in one day.
+              SizedBox(
+                width: 22,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(height: few ? 18 : 4),
+                    Text('$most', style: axis),
+                    const Spacer(),
+                    Text('0', style: axis),
+                    const SizedBox(height: 24),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Stack(
+                  children: [
+                    // Grid lines at the top, middle and bottom of the bars.
+                    Positioned.fill(
+                      top: few ? 24 : 10,
+                      bottom: 30,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          for (var i = 0; i < 3; i++)
+                            Container(height: 1, color: ReportColors.grid),
+                        ],
+                      ),
+                    ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(child: _Bar(day: days[i], most: most)),
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          height: 18,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              weekly
-                                  ? CareFormat.weekday(days[i].date)
-                                  : (i % 5 == 0 || i == days.length - 1)
-                                  ? '${days[i].date.day}'
-                                  : '',
-                              style: style,
+                        for (var i = 0; i < days.length; i++)
+                          Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: few ? 6 : 1.2),
+                              child: Column(
+                                children: [
+                                  if (few)
+                                    SizedBox(
+                                      height: 18,
+                                      child: days[i].due == 0
+                                          ? null
+                                          : FittedBox(
+                                              child: Text(
+                                                '${days[i].taken}/${days[i].due}',
+                                                style: text.labelSmall?.copyWith(fontWeight: FontWeight.w700),
+                                              ),
+                                            ),
+                                    ),
+                                  SizedBox(height: few ? 6 : 10),
+                                  Expanded(child: _Bar(day: days[i], most: most, wide: few)),
+                                  const SizedBox(height: 8),
+                                  SizedBox(
+                                    height: 22,
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        few
+                                            ? CareFormat.weekday(days[i].date)
+                                            : (i % 5 == 0 || i == days.length - 1)
+                                            ? '${days[i].date.day}'
+                                            : '',
+                                        style: DateUtils.isSameDay(days[i].date, today)
+                                            ? axis?.copyWith(color: AppTheme.tealDark, fontWeight: FontWeight.w700)
+                                            : axis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
                       ],
                     ),
-                  ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),
@@ -74,26 +131,32 @@ class DailyDoseChart extends StatelessWidget {
 }
 
 class _Bar extends StatelessWidget {
-  const _Bar({required this.day, required this.most});
+  const _Bar({required this.day, required this.most, required this.wide});
   final DayCount day;
   final int most;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      if (most == 0 || day.due == 0) {
+      final width = math.min(box.maxWidth, wide ? 30.0 : 12.0);
+      if (day.due == 0) {
         return Align(
           alignment: Alignment.bottomCenter,
-          child: Container(height: 2, color: AppTheme.border),
+          child: Container(
+            width: width,
+            height: 3,
+            decoration: BoxDecoration(color: ReportColors.grid, borderRadius: BorderRadius.circular(2)),
+          ),
         );
       }
       double part(int count) => box.maxHeight * count / most;
-      final radius = BorderRadius.circular(4);
-      return Column(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          ClipRRect(
-            borderRadius: radius,
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: ClipRRect(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(wide ? 8 : 3), bottom: const Radius.circular(2)),
+          child: SizedBox(
+            width: width,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -106,7 +169,7 @@ class _Bar extends StatelessWidget {
               ],
             ),
           ),
-        ],
+        ),
       );
     },
   );
@@ -126,16 +189,16 @@ class ChartLegend extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(3),
-              ),
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
             const SizedBox(width: 6),
             Flexible(
-              child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+              child: Text(
+                label,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
+              ),
             ),
           ],
         ),
@@ -143,7 +206,8 @@ class ChartLegend extends StatelessWidget {
   );
 }
 
-/// A simple line chart for one or two series measured at the same times.
+/// A line chart for one or two series measured at the same times: soft
+/// fill under the first line, light grid, and the latest value labelled.
 class TrendChart extends StatelessWidget {
   const TrendChart({
     super.key,
@@ -151,32 +215,48 @@ class TrendChart extends StatelessWidget {
     required this.colors,
     required this.semanticLabel,
     this.decimals = 0,
+    this.labels,
   });
   final List<List<double>> series;
   final List<Color> colors;
   final String semanticLabel;
   final int decimals;
 
+  /// Optional text under the first and last point, for example dates.
+  final (String, String)? labels;
+
   @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    label: semanticLabel,
-    child: ExcludeSemantics(
-      child: SizedBox(
-        height: 150,
-        width: double.infinity,
-        child: CustomPaint(
-          painter: _TrendPainter(
-            series,
-            colors,
-            Theme.of(context).textTheme.bodySmall ??
-                const TextStyle(fontSize: 12),
-            decimals,
-          ),
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelSmall ?? const TextStyle(fontSize: 11);
+    return Semantics(
+      container: true,
+      label: semanticLabel,
+      child: ExcludeSemantics(
+        child: Column(
+          children: [
+            SizedBox(
+              height: 160,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _TrendPainter(series, colors, style.copyWith(color: ReportColors.axis), decimals),
+              ),
+            ),
+            if (labels != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 40, right: 8, top: 4),
+                child: Row(
+                  children: [
+                    Text(labels!.$1, style: style.copyWith(color: ReportColors.axis)),
+                    const Spacer(),
+                    Text(labels!.$2, style: style.copyWith(color: ReportColors.axis)),
+                  ],
+                ),
+              ),
+          ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _TrendPainter extends CustomPainter {
@@ -191,23 +271,25 @@ class _TrendPainter extends CustomPainter {
     final values = series.expand((s) => s).toList();
     if (values.isEmpty) return;
     var low = values.reduce(math.min), high = values.reduce(math.max);
-    final pad = math.max((high - low) * 0.15, 5);
+    final pad = math.max((high - low) * 0.18, 5);
     low -= pad;
     high += pad;
-    const left = 40.0, top = 8.0, bottom = 8.0;
-    final width = size.width - left - 8, height = size.height - top - bottom;
+    const left = 40.0, top = 14.0, bottom = 10.0, right = 8.0;
+    final width = size.width - left - right, height = size.height - top - bottom;
     double y(double v) => top + height * (1 - (v - low) / (high - low));
 
+    // Four light grid lines with their values.
     final grid = Paint()
-      ..color = AppTheme.border
+      ..color = ReportColors.grid
       ..strokeWidth = 1;
-    for (final v in [high - pad, (high + low) / 2, low + pad]) {
-      canvas.drawLine(Offset(left, y(v)), Offset(size.width - 8, y(v)), grid);
+    for (var i = 0; i < 4; i++) {
+      final v = (low + pad) + (high - low - 2 * pad) * i / 3;
+      canvas.drawLine(Offset(left, y(v)), Offset(size.width - right, y(v)), grid);
       final text = TextPainter(
         text: TextSpan(text: v.toStringAsFixed(decimals), style: labelStyle),
         textDirection: TextDirection.ltr,
         maxLines: 1,
-      )..layout(maxWidth: left - 4);
+      )..layout(maxWidth: left - 6);
       text.paint(canvas, Offset(0, y(v) - text.height / 2));
     }
 
@@ -216,20 +298,56 @@ class _TrendPainter extends CustomPainter {
       if (points.isEmpty) continue;
       double x(int i) =>
           points.length == 1 ? left + width / 2 : left + width * i / (points.length - 1);
-      final line = Paint()
-        ..color = colors[s]
-        ..strokeWidth = 2.5
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round;
       final path = Path()..moveTo(x(0), y(points[0]));
       for (var i = 1; i < points.length; i++) {
-        path.lineTo(x(i), y(points[i]));
+        // A gentle curve between points.
+        final mid = (x(i - 1) + x(i)) / 2;
+        path.cubicTo(mid, y(points[i - 1]), mid, y(points[i]), x(i), y(points[i]));
       }
-      canvas.drawPath(path, line);
+      if (s == 0 && points.length > 1) {
+        final fill = Path.from(path)
+          ..lineTo(x(points.length - 1), top + height)
+          ..lineTo(x(0), top + height)
+          ..close();
+        canvas.drawPath(
+          fill,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [colors[s].withValues(alpha: 0.18), colors[s].withValues(alpha: 0.0)],
+            ).createShader(Rect.fromLTWH(left, top, width, height)),
+        );
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = colors[s]
+          ..strokeWidth = 2.5
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round,
+      );
       final dot = Paint()..color = colors[s];
+      final ring = Paint()..color = Colors.white;
+      // Small dots when there are few points; the latest is always marked.
       for (var i = 0; i < points.length; i++) {
-        canvas.drawCircle(Offset(x(i), y(points[i])), 3.5, dot);
+        final last = i == points.length - 1;
+        if (!last && points.length > 14) continue;
+        final centre = Offset(x(i), y(points[i]));
+        canvas.drawCircle(centre, last ? 5.5 : 3.5, ring);
+        canvas.drawCircle(centre, last ? 4 : 2.5, dot);
       }
+      // The latest value, above the last point.
+      final latest = TextPainter(
+        text: TextSpan(
+          text: points.last.toStringAsFixed(decimals),
+          style: labelStyle.copyWith(color: colors[s], fontWeight: FontWeight.w700),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      final lx = math.min(x(points.length - 1) - latest.width / 2, size.width - latest.width);
+      latest.paint(canvas, Offset(lx, y(points.last) - latest.height - 6));
     }
   }
 

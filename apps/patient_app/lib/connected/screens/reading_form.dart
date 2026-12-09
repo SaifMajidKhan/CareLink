@@ -7,6 +7,7 @@ import '../widgets/care_action_row.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/care_save_bar.dart';
+import '../widgets/sugar_meter_guide.dart';
 
 class ReadingForm extends StatefulWidget {
   const ReadingForm({super.key, required this.api, this.initialKind = 'blood_pressure'});
@@ -24,6 +25,7 @@ class _ReadingFormState extends State<ReadingForm> {
       _second = TextEditingController(),
       _pulse = TextEditingController();
   final _focus = {for (final part in BpPart.values) part: FocusNode()};
+  final _sugarFocus = FocusNode();
   BpPart? _active;
   String _kind = 'blood_pressure', _unit = 'mmHg';
   DateTime _at = DateTime.now();
@@ -47,6 +49,10 @@ class _ReadingFormState extends State<ReadingForm> {
         }
       });
     }
+    // The drawn sugar meter lights up while the sugar box is in use.
+    _sugarFocus.addListener(() {
+      if (mounted) setState(() {});
+    });
     for (final controller in [_value, _second, _pulse]) {
       controller.addListener(() {
         if (mounted) setState(() {});
@@ -62,6 +68,7 @@ class _ReadingFormState extends State<ReadingForm> {
     for (final node in _focus.values) {
       node.dispose();
     }
+    _sugarFocus.dispose();
     super.dispose();
   }
 
@@ -73,6 +80,55 @@ class _ReadingFormState extends State<ReadingForm> {
         middle != null &&
         _second.text.length >= 2 &&
         middle >= top;
+  }
+
+  /// The typed sugar reading in mg/dL (mmol/L × 18), or null.
+  double? get _sugarMg {
+    final value = double.tryParse(_value.text);
+    if (_kind != 'glucose' || value == null || value <= 0) return null;
+    return _unit == 'mmol/L' ? value * 18 : value;
+  }
+
+  /// The sugar box: a drop tag like the BP boxes, and an amber border while
+  /// it is the number lit up on the drawn meter.
+  Widget _sugarInput() {
+    const amber = BpMonitorGuide.highlight;
+    final mmol = _unit == 'mmol/L';
+    return TextFormField(
+      key: const ValueKey('reading-value'),
+      controller: _value,
+      focusNode: _sugarFocus,
+      readOnly: _busy,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      textInputAction: TextInputAction.done,
+      maxLength: 5,
+      style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+      decoration: InputDecoration(
+        counterText: '',
+        labelText: 'Blood glucose',
+        hintText: mmol ? '6.5' : '118',
+        helperText: 'The big number on your meter',
+        suffixText: _unit,
+        prefixIcon: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Container(
+            width: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: _sugarFocus.hasFocus ? const Color(0xFFFDE68A) : const Color(0xFFFFF4DF),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.water_drop_outlined, size: 20, color: Color(0xFFB45309)),
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: amber, width: 2),
+        ),
+        floatingLabelStyle: const TextStyle(color: Color(0xFFB45309)),
+      ),
+      validator: _positive,
+    );
   }
 
   String? _optionalPulse(String? value) {
@@ -196,21 +252,6 @@ class _ReadingFormState extends State<ReadingForm> {
     }
   }
 
-  Widget _input(
-    TextEditingController controller,
-    String label,
-    String key, {
-    String? helper,
-  }) => TextFormField(
-    key: ValueKey(key),
-    controller: controller,
-    readOnly: _busy,
-    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
-    decoration: InputDecoration(labelText: label, helperText: helper),
-    validator: _positive,
-  );
-
   /// One blood-pressure box: a SYS/DIA/PUL tag like the monitor's label,
   /// and an amber border while it is the number lit up on the drawing.
   Widget _pressureInput(
@@ -303,6 +344,7 @@ class _ReadingFormState extends State<ReadingForm> {
                       _pulse.clear();
                       _active = null;
                       _error = null;
+                      FocusManager.instance.primaryFocus?.unfocus();
                     }),
             ),
             const CareSectionHeading('Measured values'),
@@ -312,6 +354,13 @@ class _ReadingFormState extends State<ReadingForm> {
                 systolic: _value.text,
                 diastolic: _second.text,
                 pulse: _pulse.text,
+              ),
+              const SizedBox(height: 10),
+            ] else ...[
+              SugarMeterGuide(
+                focused: _sugarFocus.hasFocus,
+                value: _value.text,
+                unit: _unit,
               ),
               const SizedBox(height: 10),
             ],
@@ -357,12 +406,31 @@ class _ReadingFormState extends State<ReadingForm> {
                             }),
                     ),
                     const SizedBox(height: 20),
-                    _input(
-                      _value,
-                      'Blood glucose',
-                      'reading-value',
-                      helper: _unit,
-                    ),
+                    _sugarInput(),
+                    if (_unit == 'mmol/L' && _sugarMg != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '= ${CareFormat.number(_sugarMg!.round())} mg/dL',
+                        key: const ValueKey('sugar-converted'),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                    // Safety messages only; the app never diagnoses.
+                    if (_sugarMg != null && _sugarMg! < 70) ...[
+                      const SizedBox(height: 12),
+                      const CareNotice(
+                        'Low sugar. If you feel shaky, sweaty or confused, follow the low-sugar plan your doctor gave you now.',
+                        key: ValueKey('sugar-low'),
+                        error: true,
+                      ),
+                    ] else if (_sugarMg != null && _sugarMg! >= 300) ...[
+                      const SizedBox(height: 12),
+                      const CareNotice(
+                        'Very high sugar. Check again. If it stays high or you feel unwell, contact your doctor.',
+                        key: ValueKey('sugar-high'),
+                        warning: true,
+                      ),
+                    ],
                   ],
                 ],
               ),

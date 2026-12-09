@@ -143,7 +143,7 @@ void main() {
     await tester.tap(
       find.ancestor(
         of: find.text('Sugar'),
-        matching: find.byWidgetPredicate((w) => w is FilledButton),
+        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
       ),
     );
     await tester.pumpAndSettle();

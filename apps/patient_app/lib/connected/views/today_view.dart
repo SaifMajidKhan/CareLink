@@ -874,14 +874,17 @@ class _HealthCards extends StatelessWidget {
 
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.4,
-      child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      // All three cards are the same height.
+      child: IntrinsicHeight(
+        child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
           child: _HealthCard(
             color: HealthColors.pressure,
             icon: Icons.monitor_heart_outlined,
-            label: 'Blood pressure',
+            // "BP" fits the small card; the full name is on the Health tab.
+            label: 'BP',
             value: bp == null ? '—' : '${CareFormat.number(bp['value'])}/${CareFormat.number(bp['secondary'])}',
             detail: bp == null ? 'Tap to add' : 'mmHg · ${when(bp)}',
             onTap: onBloodPressure,
@@ -904,14 +907,16 @@ class _HealthCards extends StatelessWidget {
             color: HealthColors.steps,
             icon: Icons.directions_walk_rounded,
             label: 'Steps',
-            value: steps == null ? '—' : CareFormat.count(steps!),
-            detail: steps == null ? 'Tap to connect' : 'Today',
-            progress: steps == null ? null : (steps! / 6000).clamp(0.0, 1.0),
+            // Not connected: ask to connect instead of showing 0.
+            value: steps == null ? 'Connect' : CareFormat.count(steps!),
+            action: steps == null,
+            detail: steps == null ? 'Health Connect' : 'Today',
             onTap: onSteps,
           ),
         ),
       ],
     ),
+      ),
     );
   }
 }
@@ -923,14 +928,16 @@ class _HealthCard extends StatelessWidget {
     required this.label,
     required this.value,
     required this.detail,
-    this.progress,
     this.onTap,
+    this.action = false,
   });
   final HealthColor color;
   final IconData icon;
   final String label, value, detail;
-  final double? progress;
   final VoidCallback? onTap;
+
+  /// The value is a call to action, like "Connect".
+  final bool action;
 
   @override
   Widget build(BuildContext context) {
@@ -964,21 +971,15 @@ class _HealthCard extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(value, style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-          ),
-          Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.labelSmall?.copyWith(color: AppTheme.muted)),
-          if (progress != null) ...[
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 4,
-                color: color.main,
-                backgroundColor: color.tint,
+            child: Text(
+              value,
+              style: text.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: action ? AppTheme.tealDark : null,
               ),
             ),
-          ],
+          ),
+          Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.labelSmall?.copyWith(color: AppTheme.muted)),
         ],
       ),
     );

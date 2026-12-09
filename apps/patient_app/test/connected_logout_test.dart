@@ -58,17 +58,16 @@ Future<void> openProfile(
   await tester.pumpAndSettle();
   await tester.tap(find.text('Profile'));
   await tester.pumpAndSettle();
+  // Sign out is on the Profile page itself, under Help and account.
   await tester.scrollUntilVisible(
-    find.text('Settings'),
+    find.text('Sign out'),
     350,
     scrollable: find.byType(Scrollable).first,
   );
   await Scrollable.ensureVisible(
-    tester.element(find.text('Settings')),
+    tester.element(find.text('Sign out')),
     alignment: 0.5,
   );
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Settings'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Sign out'));
   await tester.pumpAndSettle();

@@ -46,14 +46,34 @@ class MedicineCount extends DoseCount {
   final String name;
 }
 
+/// A report period, like YouTube Studio's: the last 24 hours or N days.
+class ReportPeriod {
+  const ReportPeriod(this.days, this.label, {this.hours24 = false});
+  final int days;
+  final String label;
+
+  /// Count doses scheduled in the 24 hours before now, not whole days.
+  final bool hours24;
+
+  static const all = [
+    ReportPeriod(2, 'Last 24 hours', hours24: true),
+    ReportPeriod(3, 'Last 3 days'),
+    ReportPeriod(7, 'Last 7 days'),
+    ReportPeriod(14, 'Last 14 days'),
+    ReportPeriod(30, 'Last 30 days'),
+  ];
+}
+
 class AdherenceReport extends DoseCount {
   AdherenceReport(
     Iterable<Map<String, dynamic>> doses, {
     required DateTime today,
     required this.days,
+    this.hours24 = false,
   }) {
     end = DateTime(today.year, today.month, today.day);
     start = DateTime(end.year, end.month, end.day - days + 1);
+    since = hours24 ? today.subtract(const Duration(hours: 24)) : start;
     final byDay = <String, DayCount>{};
     for (var i = 0; i < days; i++) {
       final date = DateTime(start.year, start.month, start.day + i);
@@ -65,6 +85,11 @@ class AdherenceReport extends DoseCount {
     for (final dose in doses) {
       final day = byDay['${dose['day']}'];
       if (day == null) continue;
+      if (hours24) {
+        // Only doses scheduled within the last 24 hours.
+        final at = DateTime.tryParse('${dose['scheduled_at']}')?.toLocal();
+        if (at == null || at.isBefore(since) || at.isAfter(today)) continue;
+      }
       final outcome = _outcome(dose);
       if (outcome == 'upcoming') continue;
       final name = '${dose['name'] ?? 'Medicine'}'.trim();
@@ -81,7 +106,8 @@ class AdherenceReport extends DoseCount {
   }
 
   final int days;
-  late final DateTime start, end;
+  final bool hours24;
+  late final DateTime start, end, since;
   final daily = <DayCount>[];
   late final List<MedicineCount> byMedicine;
 
@@ -104,9 +130,10 @@ class AdherenceReport extends DoseCount {
 }
 
 class PressurePoint {
-  PressurePoint(this.at, this.systolic, this.diastolic);
+  PressurePoint(this.at, this.systolic, this.diastolic, [this.pulse]);
   final DateTime at;
   final double systolic, diastolic;
+  final double? pulse;
 }
 
 class GlucosePoint {
@@ -120,8 +147,11 @@ class ReadingSummary {
     Iterable<dynamic> rows, {
     required DateTime today,
     required int days,
+    bool hours24 = false,
   }) {
-    final from = DateTime(today.year, today.month, today.day - days + 1);
+    final from = hours24
+        ? today.subtract(const Duration(hours: 24))
+        : DateTime(today.year, today.month, today.day - days + 1);
     final until = DateTime(today.year, today.month, today.day + 1);
     final glucoseByUnit = <String, List<GlucosePoint>>{};
     for (final row in rows) {
@@ -132,7 +162,12 @@ class ReadingSummary {
       if (at.isBefore(from) || !at.isBefore(until)) continue;
       if (row['kind'] == 'blood_pressure' && row['secondary'] is num) {
         pressure.add(
-          PressurePoint(at, value.toDouble(), (row['secondary'] as num).toDouble()),
+          PressurePoint(
+            at,
+            value.toDouble(),
+            (row['secondary'] as num).toDouble(),
+            row['pulse'] is num ? (row['pulse'] as num).toDouble() : null,
+          ),
         );
       } else if (row['kind'] == 'glucose') {
         glucoseByUnit
@@ -174,7 +209,7 @@ String formatReading(double value, {String unit = ''}) =>
 /// A plain-text summary the patient can paste into a message to a doctor.
 String reportText(AdherenceReport report, ReadingSummary readings) {
   final lines = <String>[
-    'CareLink report: last ${report.days} days '
+    'CareLink report: ${report.hours24 ? 'last 24 hours' : 'last ${report.days} days'} '
         '(${CareFormat.date(report.start)} – ${CareFormat.date(report.end, year: true)})',
     '',
     report.due == 0

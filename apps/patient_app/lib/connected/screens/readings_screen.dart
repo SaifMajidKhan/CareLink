@@ -6,6 +6,7 @@ import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_empty_state.dart';
 import '../widgets/care_notice.dart';
+import '../widgets/health_colors.dart';
 import 'reading_form.dart';
 
 class ReadingsScreen extends StatefulWidget {
@@ -19,6 +20,9 @@ class _ReadingsScreenState extends State<ReadingsScreen> {
   List<dynamic> _rows = [];
   String? _error, _updated;
   bool _busy = false;
+
+  /// null for all, or 'blood_pressure' / 'glucose'.
+  String? _kind;
   @override
   void initState() {
     super.initState();
@@ -70,121 +74,159 @@ class _ReadingsScreenState extends State<ReadingsScreen> {
     if (saved == true && mounted) await _load();
   }
 
+  /// One compact line, like History: a coloured badge, the value, and the time.
   Widget _reading(dynamic row) {
+    final text = Theme.of(context).textTheme;
     final pressure = row['kind'] == 'blood_pressure';
-    return CareCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final color = pressure ? HealthColors.pressure : HealthColors.sugar;
+    final at = DateTime.tryParse('${row['measured_at']}')?.toLocal();
+    final pulse = row['pulse'];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppTheme.tealSoft,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  pressure
-                      ? Icons.monitor_heart_outlined
-                      : Icons.water_drop_outlined,
-                  color: AppTheme.teal,
-                  size: 23,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  pressure ? 'Blood pressure' : 'Blood glucose',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.end,
-            children: [
-              Text(
-                '${CareFormat.number(row['value'])}${row['secondary'] == null ? '' : ' / ${CareFormat.number(row['secondary'])}'}',
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(row['unit']),
-              ),
-            ],
-          ),
-          if (row['pulse'] is num) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Pulse ${CareFormat.number(row['pulse'])} /min',
-              style: Theme.of(context).textTheme.bodyMedium,
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(color: color.tint, borderRadius: BorderRadius.circular(11)),
+            child: Icon(
+              pressure ? Icons.monitor_heart_outlined : Icons.water_drop_outlined,
+              size: 19,
+              color: color.main,
             ),
-          ],
-          const SizedBox(height: 12),
-          Text(
-            CareFormat.stamp(row['measured_at']),
-            style: Theme.of(context).textTheme.bodySmall,
           ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    text: pressure
+                        ? '${CareFormat.number(row['value'])}/${CareFormat.number(row['secondary'])}'
+                        : CareFormat.number(row['value']),
+                    style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    children: [
+                      TextSpan(
+                        text: '  ${row['unit'] ?? ''}',
+                        style: text.bodySmall?.copyWith(color: AppTheme.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  pressure
+                      ? 'Blood pressure${pulse is num ? ' · pulse ${CareFormat.number(pulse)}' : ''}'
+                      : 'Sugar',
+                  style: text.bodySmall?.copyWith(color: color.main, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+          Text(at == null ? '' : CareFormat.time(at), style: text.bodySmall?.copyWith(color: AppTheme.muted)),
         ],
       ),
     );
   }
 
+  String _dayLabel(DateTime day) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    if (DateUtils.isSameDay(day, today)) return 'Today';
+    if (DateUtils.isSameDay(day, today.subtract(const Duration(days: 1)))) return 'Yesterday';
+    return '${CareFormat.weekday(day)} ${CareFormat.date(day)}';
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Health readings'),
-      actions: [
-        IconButton(
-          tooltip: 'Refresh readings',
-          onPressed: _busy ? null : _load,
-          icon: const Icon(Icons.refresh_rounded),
+  Widget build(BuildContext context) {
+    final rows = _rows
+        .where((row) => _kind == null || row['kind'] == _kind)
+        .toList();
+    // Newest first, grouped under a heading per day.
+    final groups = <DateTime, List<dynamic>>{};
+    for (final row in rows) {
+      final at = DateTime.tryParse('${row['measured_at']}')?.toLocal();
+      if (at == null) continue;
+      groups.putIfAbsent(DateUtils.dateOnly(at), () => []).add(row);
+    }
+    final text = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Health readings')),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+          children: [
+            if (_busy) const LinearProgressIndicator(minHeight: 2),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              CareNotice(_error!, error: true),
+            ],
+            if (_rows.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final (kind, label) in const [
+                    (null, 'All'),
+                    ('blood_pressure', 'Blood pressure'),
+                    ('glucose', 'Sugar'),
+                  ])
+                    ChoiceChip(
+                      label: Text(label),
+                      selected: _kind == kind,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() => _kind = kind),
+                    ),
+                ],
+              ),
+            ],
+            if (!_busy && _rows.isEmpty && _error == null)
+              CareEmptyState(
+                icon: Icons.monitor_heart_outlined,
+                title: 'A clearer picture starts here',
+                message: 'Save a reading when you have one. The date, time and unit stay with your record.',
+                actionLabel: 'Add a reading',
+                onAction: _add,
+              ),
+            for (final entry in groups.entries) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+                child: Text(
+                  _dayLabel(entry.key),
+                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              CareCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    for (var i = 0; i < entry.value.length; i++) ...[
+                      if (i > 0) const Divider(height: 1),
+                      _reading(entry.value[i]),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+            if (_rows.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const CareNotice(
+                'These are the values you recorded. Follow your healthcare professional’s advice about what they mean.',
+              ),
+              const SizedBox(height: 8),
+              CareSyncLine(updated: _updated, busy: _busy),
+            ],
+          ],
         ),
-      ],
-    ),
-    body: RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 100),
-        children: [
-          CareSyncLine(updated: _updated, busy: _busy),
-          const SizedBox(height: 10),
-          if (_busy) const LinearProgressIndicator(),
-          if (_error != null) ...[
-            CareNotice(_error!, error: true),
-            const SizedBox(height: 16),
-          ],
-          if (!_busy && _rows.isEmpty && _error == null)
-            CareEmptyState(
-              icon: Icons.monitor_heart_outlined,
-              title: 'A clearer picture starts here',
-              message: 'Save a reading when you have one. The date, time and unit stay with your record.',
-              actionLabel: 'Add a reading',
-              onAction: _add,
-            ),
-          for (final row in _rows) ...[
-            _reading(row),
-            const SizedBox(height: 14),
-          ],
-          if (_rows.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            const CareNotice(
-              'These are the values you recorded. Follow your healthcare professional’s advice about what they mean.',
-            ),
-          ],
-        ],
       ),
-    ),
-    floatingActionButton: _rows.isEmpty
-        ? null
-        : FloatingActionButton.extended(
-            onPressed: _add,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Add reading'),
-          ),
-  );
+      floatingActionButton: _rows.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _add,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add reading'),
+            ),
+    );
+  }
 }

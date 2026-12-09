@@ -50,6 +50,9 @@ dependencies:
   health: 14.0.0
   # Phone brand for setup steps. Same version the health package already uses.
   device_info_plus: 13.3.0
+  # Doctor report as a PDF, shared through the phone's share sheet.
+  pdf: ^3.13.0
+  printing: ^5.15.1
 
 dev_dependencies:
   flutter_test:

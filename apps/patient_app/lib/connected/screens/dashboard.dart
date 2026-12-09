@@ -19,7 +19,7 @@ import 'care_screen.dart';
 import 'care_identity_screen.dart';
 import 'edit_profile_screen.dart';
 import 'manage_schedules_screen.dart';
-import 'patient_settings_screen.dart';
+import 'privacy_policy_screen.dart';
 import 'delete_account_screen.dart';
 import '../views/today_view.dart';
 import '../views/history_view.dart';
@@ -61,7 +61,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   /// Shown on Today and Health; loaded in the background.
   List<Map<String, dynamic>> _readings = [];
   List<String> _caregivers = [];
-  int? _steps;
+  int? _steps, _heartRate;
+  DateTime? _heartAt;
   DateTime? _extrasAt;
 
   /// The 30-day sign-in has expired: Today shows a "Sign in again" banner.
@@ -259,8 +260,19 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       final source = HealthConnectSource();
       if (await source.isConnected()) {
         final now = DateTime.now();
-        final steps = await source.steps(DateTime(now.year, now.month, now.day), now);
+        final midnight = DateTime(now.year, now.month, now.day);
+        final steps = await source.steps(midnight, now);
         if (mounted) setState(() => _steps = steps);
+        // Latest heart rate in the last day, if a watch or phone saved one.
+        final samples = await source.samples(now.subtract(const Duration(days: 1)), now);
+        final hearts = samples.where((s) => s.kind == 'heart_rate').toList()
+          ..sort((a, b) => b.at.compareTo(a.at));
+        if (hearts.isNotEmpty && mounted) {
+          setState(() {
+            _heartRate = hearts.first.value.round();
+            _heartAt = hearts.first.at.toLocal();
+          });
+        }
       }
     } catch (_) {
       // Steps show "Tap to connect".
@@ -578,7 +590,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => ReportsScreen(store: store, doses: _doses),
+        builder: (_) => ReportsScreen(
+          store: store,
+          doses: _doses,
+          patientName: '${_profileData['name'] ?? ''}',
+          condition: '${_profileData['condition'] ?? ''}',
+        ),
       ),
     );
   }
@@ -629,32 +646,51 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     if (picked != null && mounted) setState(() => _historyDate = picked);
   }
 
-  Future<void> _settings() async {
-    final action = await Navigator.push<PatientSettingsAction>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => PatientSettingsScreen(
-          remindersEnabled: _remindersEnabled,
-          updated: _updated,
-          pending: _pendingCount,
+  /// Reminders on Profile: turn on, refresh or turn off, in a small sheet.
+  Future<void> _reminderOptions() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                _remindersEnabled ? 'Reminders are on' : 'Reminders are off',
+                style: Theme.of(sheet).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'CareLink reminds you at each medicine time, up to 7 days ahead. Your schedule is never changed.',
+                style: Theme.of(sheet).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                key: const ValueKey('reminders-on'),
+                onPressed: () => Navigator.pop(sheet, 'on'),
+                icon: const Icon(Icons.notifications_active_outlined),
+                label: Text(_remindersEnabled ? 'Refresh reminders' : 'Turn on reminders'),
+              ),
+              if (_remindersEnabled) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const ValueKey('reminders-off'),
+                  onPressed: () => Navigator.pop(sheet, 'off'),
+                  icon: const Icon(Icons.notifications_off_outlined),
+                  label: const Text('Turn off reminders'),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
     if (!mounted) return;
-    switch (action) {
-      case PatientSettingsAction.reminders:
-        await _enable();
-      case PatientSettingsAction.remindersOff:
-        await _disableReminders();
-      case PatientSettingsAction.reconnect:
-        await widget.onRenew(context);
-      case PatientSettingsAction.signOut:
-        await _logout();
-      case PatientSettingsAction.deleteAccount:
-        await _deleteAccount();
-      case null:
-        break;
-    }
+    if (choice == 'on') await _enable();
+    if (choice == 'off') await _disableReminders();
   }
 
   Future<void> _doseDetails(Map<String, dynamic> dose) async {
@@ -714,10 +750,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         busy: _busy,
         onCalendar: _pickHistoryDate,
         onDate: (date) => setState(() => _historyDate = date),
+        allDoses: _doses,
+        readings: _readings,
+        onReadings: _openReadings,
       ),
       2 => HealthView(
         readings: _readings,
         steps: _steps,
+        heartRate: _heartRate,
+        heartAt: _heartAt,
         onBloodPressure: () => _addReading('blood_pressure'),
         onSugar: () => _addReading('glucose'),
         onActivity: _activity,
@@ -726,11 +767,21 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       ),
       3 => ProfileView(
         user: _profileData,
+        remindersOn: _remindersEnabled,
+        caregivers: _caregivers,
         onEdit: _editProfile,
         onIdentity: _identity,
         onCare: _care,
         onManage: _manageSchedules,
-        onSettings: _settings,
+        onReports: _reports,
+        onReminders: _reminderOptions,
+        onHealthConnect: _activity,
+        onPrivacy: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
+        ),
+        onSignOut: _logout,
+        onDelete: _deleteAccount,
       ),
       _ => TodayView(
         unavailable: _updated == null && _message != null,

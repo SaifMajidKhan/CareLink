@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../data/api_client.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
+import '../widgets/scan_guide_animation.dart';
 import 'prescription_review_screen.dart';
 
 /// A photo chosen by the patient, ready to send for reading.
@@ -156,6 +157,9 @@ class _PrescriptionScanScreenState extends State<PrescriptionScanScreen> {
           const SizedBox(height: 16),
           if (photo == null) ...[
             const _Intro(),
+            const SizedBox(height: 16),
+            // A short guide plays every time this screen opens.
+            const ScanGuideAnimation(),
             const SizedBox(height: 16),
             const _PhotoTips(),
           ] else ...[
@@ -320,20 +324,6 @@ class _Intro extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          color: AppTheme.tealSoft,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: const Icon(
-          Icons.document_scanner_outlined,
-          color: AppTheme.teal,
-          size: 34,
-        ),
-      ),
-      const SizedBox(height: 14),
       Text(
         'Add medicines from a prescription',
         style: Theme.of(context).textTheme.headlineSmall,
