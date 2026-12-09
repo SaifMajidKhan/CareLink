@@ -4,11 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../data/api_client.dart';
+import '../data/patient_labels.dart';
 import '../models/patient_code.dart';
 import '../utils/care_format.dart';
-import '../widgets/care_action_row.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
+import '../widgets/patient_label.dart';
 import 'caregiver_patient_screen.dart';
 import 'caregiver_profile_screen.dart';
 import 'delete_account_screen.dart';
@@ -24,12 +25,16 @@ class CaregiverHomeScreen extends StatefulWidget {
     required this.user,
     required this.onLogout,
     required this.onRenew,
+    this.labels,
   });
 
   final ApiClient api;
   final Map<String, dynamic> user;
   final Future<void> Function() onLogout;
   final Future<void> Function(BuildContext) onRenew;
+
+  /// Private labels kept on this phone. Defaults to secure storage.
+  final PatientLabels? labels;
 
   @override
   State<CaregiverHomeScreen> createState() => _CaregiverHomeScreenState();
@@ -42,12 +47,17 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   Timer? _alertTimer;
   bool _loading = false, _signingOut = false;
   ApiFailure? _error;
+  late final PatientLabels _labelStore = widget.labels ?? PatientLabels('${widget.user['id'] ?? 'caregiver'}');
+  Map<String, PatientLabel> _labels = {};
   String get _name => '${widget.user['name'] ?? 'CareLink caregiver'}';
 
   @override
   void initState() {
     super.initState();
     _load();
+    _labelStore.load().then((labels) {
+      if (mounted) setState(() => _labels = labels);
+    });
     // Important-medicine alerts are checked every minute while open.
     _alertTimer = Timer.periodic(const Duration(minutes: 1), (_) => _loadAlerts());
   }
@@ -194,9 +204,12 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           patientId: id,
           name: name,
           connectionId: link.isEmpty ? null : '${link.first['id']}',
+          labels: _labelStore,
         ),
       ),
     );
+    final labels = await _labelStore.load();
+    if (mounted) setState(() => _labels = labels);
     if (mounted) await _load();
   }
 
@@ -285,88 +298,182 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
     }
   }
 
+  Future<void> _editLabel(String id, String name) async {
+    final label = await showPatientLabelSheet(context, name: name, current: _labels[id] ?? const PatientLabel());
+    if (label == null || !mounted) return;
+    await _labelStore.save(id, label);
+    final labels = await _labelStore.load();
+    if (mounted) setState(() => _labels = labels);
+  }
+
   Widget _patient(Map<String, dynamic> row) {
     final name = (row['patient_name'] as String?) ?? 'Patient';
     final status = row['state'];
     final id = PatientCode.fromInput((row['patient'] as String?) ?? '');
     final canOpen = status == 'active' && id != null && !_signingOut;
-    final active = status == 'active';
+    final label = id == null ? const PatientLabel() : _labels[id] ?? const PatientLabel();
     final text = Theme.of(context).textTheme;
     return InkWell(
       onTap: canOpen ? () => _openPatient(id, name) : null,
+      onLongPress: id == null || _signingOut ? null : () => _editLabel(id, name),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
         child: Row(
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFFE2E8F0),
-                border: Border.all(color: active ? AppTheme.tealDark : const Color(0xFFD97706), width: 2),
-              ),
-              child: Icon(
-                status == 'pending' ? Icons.hourglass_empty_rounded : Icons.person_rounded,
-                color: const Color(0xFF64748B),
-              ),
-            ),
+            PatientAvatar(name: name, label: label, waiting: status == 'pending'),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(name, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  if (label.relation.isNotEmpty || label.note.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    LabelTags(label: label),
+                  ],
+                  const SizedBox(height: 2),
                   Text(
                     switch (status) {
-                      'active' => canOpen ? 'Connected · see today’s doses' : 'Connected',
+                      'active' => 'Connected',
                       'pending' => 'Waiting for patient approval',
                       'declined' => 'Request declined',
                       _ => 'Connection ended',
                     },
-                    style: text.bodySmall?.copyWith(color: AppTheme.muted),
+                    style: text.bodySmall?.copyWith(
+                      color: status == 'pending' ? const Color(0xFFB45309) : AppTheme.muted,
+                    ),
                   ),
                 ],
               ),
             ),
+            if (id != null && status != 'declined' && status != 'removed')
+              IconButton(
+                key: ValueKey('label-edit-$id'),
+                tooltip: label.isEmpty ? 'Add a label' : 'Edit label',
+                onPressed: _signingOut ? null : () => _editLabel(id, name),
+                icon: Icon(
+                  label.isEmpty ? Icons.sell_outlined : Icons.sell_rounded,
+                  size: 20,
+                  color: label.isEmpty ? const Color(0xFF94A3B8) : AppTheme.tealDark,
+                ),
+              ),
             if (canOpen) const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+            if (canOpen) const SizedBox(width: 6),
           ],
         ),
       ),
     );
   }
 
-  Widget _patientGroup({
-    required String title,
-    required List<Map<String, dynamic>> rows,
-    required IconData emptyIcon,
-    required String emptyTitle,
-    required String emptyMessage,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      CareSectionHeading('$title (${rows.length})'),
-      CareCard(
-        padding: EdgeInsets.zero,
-        child: rows.isEmpty
-            ? CareActionRow(
-                compact: true,
-                icon: emptyIcon,
-                title: emptyTitle,
-                subtitle: emptyMessage,
-                onTap: null,
-              )
-            : Column(
-                children: [
-                  for (var i = 0; i < rows.length; i++) ...[
-                    if (i > 0) const Divider(),
-                    _patient(rows[i]),
-                  ],
-                ],
-              ),
+  Widget _heading(String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+    child: Text(
+      title,
+      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w700,
+        color: AppTheme.ink,
       ),
-    ],
+    ),
   );
+
+  Widget _list(List<Map<String, dynamic>> rows) => CareCard(
+    padding: EdgeInsets.zero,
+    child: Column(
+      children: [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const Divider(height: 1, indent: 70),
+          _patient(rows[i]),
+        ],
+      ],
+    ),
+  );
+
+  Widget _summary(int connected, int waiting) {
+    final text = Theme.of(context).textTheme;
+    Widget stat(String value, String label) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(value, style: text.headlineSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
+          ),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.8)),
+          ),
+        ],
+      ),
+    );
+    return Container(
+      key: const ValueKey('caregiver-summary'),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppTheme.teal, AppTheme.tealDark],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Hello, ${_name.trim().split(' ').first}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+          ),
+          Text(
+            CareFormat.longDate(DateTime.now()),
+            style: text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.8)),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              stat('$connected', 'Connected'),
+              stat('$waiting', 'Waiting'),
+              stat('${_alerts.length}', 'Need a check'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyPeople() {
+    final text = Theme.of(context).textTheme;
+    return CareCard(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      child: Column(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: const BoxDecoration(color: AppTheme.tealSoft, shape: BoxShape.circle),
+            child: const Icon(Icons.people_outline_rounded, color: AppTheme.tealDark, size: 28),
+          ),
+          const SizedBox(height: 12),
+          Text('No one connected yet', style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(
+            'Add a patient with their QR code or Patient ID. Once they approve, their updates appear here.',
+            textAlign: TextAlign.center,
+            style: text.bodyMedium?.copyWith(color: AppTheme.muted),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -430,19 +537,19 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
           children: [
-            Text(
-              'Hello, ${_name.trim().split(' ').first}${connected.isEmpty ? '' : ' · you look after ${connected.length} ${connected.length == 1 ? 'person' : 'people'}'}',
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: AppTheme.muted),
-            ),
-            const SizedBox(height: 12),
+            _summary(connected.length, pending.length),
             if (_alerts.isNotEmpty) ...[
-              _alertsCard(),
               const SizedBox(height: 12),
+              _alertsCard(),
             ],
-            if (_loading) const LinearProgressIndicator(),
+            if (_loading) ...[
+              const SizedBox(height: 12),
+              const LinearProgressIndicator(),
+            ],
             if (_error != null) ...[
+              const SizedBox(height: 12),
               Semantics(
                 liveRegion: true,
                 child: CareNotice(_error!.message, error: true),
@@ -460,48 +567,53 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                 ),
               ),
             ] else if (!_loading || _connections.isNotEmpty) ...[
-              _patientGroup(
-                title: 'People you look after',
-                rows: connected,
-                emptyIcon: Icons.people_outline,
-                emptyTitle: 'No connected patients yet',
-                emptyMessage: 'Approved patients appear here. Tap their name to view shared updates.',
-              ),
-              _patientGroup(
-                title: 'Pending requests',
-                rows: pending,
-                emptyIcon: Icons.hourglass_empty,
-                emptyTitle: 'No pending requests',
-                emptyMessage: 'To send a request, tap Add a patient and scan their QR code or enter their patient ID.',
-              ),
+              _heading('People you look after (${connected.length})'),
+              if (connected.isEmpty) _emptyPeople() else _list(connected),
+              if (pending.isNotEmpty) ...[
+                _heading('Pending requests (${pending.length})'),
+                _list(pending),
+              ],
+              if (connected.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+                  child: Text(
+                    'Tap the tag to add a private label like Father or Bed 4.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
+                  ),
+                ),
               if (past.isNotEmpty)
-                ExpansionTile(
-                  title: const Text('Past requests'),
-                  children: past.map(_patient).toList(),
+                Theme(
+                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+                    title: Text(
+                      'Past requests (${past.length})',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(color: AppTheme.muted),
+                    ),
+                    children: [_list(past)],
+                  ),
                 ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             FilledButton.icon(
               onPressed: _signingOut || _error?.status == 401 ? null : _addPatient,
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
               icon: const Icon(Icons.qr_code_scanner_rounded),
               label: const Text('Add a patient'),
             ),
-            const SizedBox(height: 6),
-            Text(
-              'Scan their QR code or enter their Patient ID. You only see what each person approves, and they can remove you at any time.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
-            ),
-            const SizedBox(height: 16),
-            CareCard(
-              padding: EdgeInsets.zero,
-              child: CareActionRow(
-                compact: true,
-                icon: Icons.badge_outlined,
-                title: 'Your profile',
-                subtitle: _name,
-                onTap: _signingOut ? null : _openProfile,
-              ),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.verified_user_outlined, size: 16, color: AppTheme.muted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'You only see what each person approves, and they can remove you at any time.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

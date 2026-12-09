@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../data/api_client.dart';
 import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
@@ -63,9 +64,7 @@ class _CareScreenState extends State<CareScreen> {
         : action == 'decline'
         ? 'Decline this request?'
         : 'Remove this connection?';
-    final explanation = action == 'accept'
-        ? 'They can view your name, condition, schedules, dose reports, summaries and health readings. They can add notes for this connection. They cannot change your medicines or reports. You can remove access at any time.'
-        : action == 'decline'
+    final explanation = action == 'decline'
         ? 'This request will be declined. No access to your records will be granted.'
         : 'After server confirmation this person will have no access through this connection. Previously viewed information cannot be recalled.';
     final yes = await showDialog<bool>(
@@ -83,7 +82,29 @@ class _CareScreenState extends State<CareScreen> {
                 Text(clinic, style: Theme.of(dialog).textTheme.titleMedium),
                 const SizedBox(height: 8),
               ],
-              Text(explanation),
+              if (action == 'accept') ...[
+                Text(
+                  'If you approve, they can:',
+                  style: Theme.of(dialog).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                const _Point(Icons.person_outline_rounded, 'See your name and condition'),
+                const _Point(Icons.medication_outlined, 'See your medicines, dose reports and summaries'),
+                const _Point(Icons.monitor_heart_outlined, 'See your BP and sugar readings'),
+                const _Point(Icons.chat_bubble_outline_rounded, 'Send you short care notes'),
+                const SizedBox(height: 10),
+                const _Point(
+                  Icons.block_rounded,
+                  'They cannot change your medicines or reports.',
+                  color: AppTheme.danger,
+                ),
+                const _Point(
+                  Icons.lock_open_rounded,
+                  'You can remove access at any time.',
+                  color: AppTheme.tealDark,
+                ),
+              ] else
+                Text(explanation),
             ],
           ),
         ),
@@ -275,4 +296,25 @@ class _CareScreenState extends State<CareScreen> {
       ),
     );
   }
+}
+
+/// One short line with an icon, used to list what a caregiver can do.
+class _Point extends StatelessWidget {
+  const _Point(this.icon, this.text, {this.color = AppTheme.muted});
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text, style: Theme.of(context).textTheme.bodyMedium)),
+      ],
+    ),
+  );
 }

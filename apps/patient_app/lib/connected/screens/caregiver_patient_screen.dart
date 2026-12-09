@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../data/account_store.dart';
 import '../data/api_client.dart';
+import '../data/patient_labels.dart';
 import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/health_colors.dart';
+import '../widgets/patient_label.dart';
 import '../widgets/risk_card.dart';
 
 /// Approved caregiver view of one person: today's medicines in compact rows,
@@ -21,6 +23,7 @@ class CaregiverPatientScreen extends StatefulWidget {
     required this.patientId,
     required this.name,
     this.connectionId,
+    this.labels,
   });
 
   final ApiClient api;
@@ -28,6 +31,9 @@ class CaregiverPatientScreen extends StatefulWidget {
 
   /// Needed for care notes; without it the notes section is hidden.
   final String? connectionId;
+
+  /// The caregiver's private labels; without it the label editor is hidden.
+  final PatientLabels? labels;
 
   @override
   State<CaregiverPatientScreen> createState() => _CaregiverPatientScreenState();
@@ -45,6 +51,7 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
   bool _loading = false;
   int _loadNumber = 0;
   DateTime? _updated;
+  PatientLabel _label = const PatientLabel();
 
   String get _first => widget.name.trim().split(' ').first;
 
@@ -53,7 +60,65 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
+    widget.labels?.load().then((labels) {
+      if (mounted) setState(() => _label = labels[widget.patientId] ?? const PatientLabel());
+    });
   }
+
+  Future<void> _editLabel() async {
+    final store = widget.labels;
+    if (store == null) return;
+    final label = await showPatientLabelSheet(context, name: widget.name, current: _label);
+    if (label == null || !mounted) return;
+    await store.save(widget.patientId, label);
+    if (mounted) setState(() => _label = label);
+  }
+
+  Widget _header(TextTheme text) => CareCard(
+    key: const ValueKey('caregiver-patient-header'),
+    padding: const EdgeInsets.all(14),
+    child: Row(
+      children: [
+        PatientAvatar(name: widget.name, label: _label, size: 54),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              if (_label.relation.isNotEmpty || _label.note.isNotEmpty) ...[
+                LabelTags(label: _label),
+                const SizedBox(height: 4),
+              ],
+              Text(
+                [
+                  CareFormat.longDate(DateTime.now()),
+                  if (_updated != null) 'updated ${CareFormat.time(_updated!)}',
+                ].join(' · '),
+                style: text.bodySmall?.copyWith(color: AppTheme.muted),
+              ),
+            ],
+          ),
+        ),
+        if (widget.labels != null)
+          IconButton(
+            key: const ValueKey('patient-label-edit'),
+            tooltip: _label.isEmpty ? 'Add a label' : 'Edit label',
+            onPressed: _editLabel,
+            icon: Icon(
+              _label.isEmpty ? Icons.sell_outlined : Icons.sell_rounded,
+              color: _label.isEmpty ? const Color(0xFF94A3B8) : AppTheme.tealDark,
+            ),
+          ),
+      ],
+    ),
+  );
 
   @override
   void dispose() {
@@ -167,15 +232,9 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
           children: [
-            Text(
-              [
-                CareFormat.longDate(DateTime.now()),
-                if (_updated != null) 'updated ${CareFormat.time(_updated!)}',
-              ].join(' · '),
-              style: text.bodyMedium?.copyWith(color: AppTheme.muted),
-            ),
+            _header(text),
             const SizedBox(height: 12),
             if (_loading && _doses.isEmpty) const LinearProgressIndicator(),
             if (_error != null)
@@ -201,10 +260,24 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
                             child: Text("Today's medicines", style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
                           ),
                           if (doses.isNotEmpty)
-                            Text('$taken of ${doses.length} taken', style: text.bodySmall?.copyWith(color: AppTheme.muted)),
+                            Text('$taken of ${doses.length} taken', style: text.labelLarge?.copyWith(color: AppTheme.tealDark, fontWeight: FontWeight.w700)),
                         ],
                       ),
                     ),
+                    if (doses.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            key: const ValueKey('caregiver-progress'),
+                            value: taken / doses.length,
+                            minHeight: 6,
+                            color: AppTheme.teal,
+                            backgroundColor: const Color(0xFFE2E8F0),
+                          ),
+                        ),
+                      ),
                     if (doses.isEmpty && !_loading)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
@@ -221,37 +294,37 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
                   ],
                 ),
               ),
-              if (bp != null || sugar != null) ...[
-                const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: _ReadingTile(
-                        color: HealthColors.pressure,
-                        icon: Icons.monitor_heart_outlined,
-                        label: 'Blood pressure',
-                        reading: bp,
-                        value: bp == null
-                            ? '—'
-                            : '${CareFormat.number(bp['value'])}/${CareFormat.number(bp['secondary'])}',
-                        unit: 'mmHg',
-                      ),
+              const SizedBox(height: 12),
+              IntrinsicHeight(
+                child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _ReadingTile(
+                      color: HealthColors.pressure,
+                      icon: Icons.monitor_heart_outlined,
+                      label: 'Blood pressure',
+                      reading: bp,
+                      value: bp == null
+                          ? '—'
+                          : '${CareFormat.number(bp['value'])}/${CareFormat.number(bp['secondary'])}',
+                      unit: 'mmHg',
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _ReadingTile(
-                        color: HealthColors.sugar,
-                        icon: Icons.water_drop_outlined,
-                        label: 'Sugar',
-                        reading: sugar,
-                        value: sugar == null ? '—' : CareFormat.number(sugar['value']),
-                        unit: '${sugar?['unit'] ?? 'mg/dL'}',
-                      ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _ReadingTile(
+                      color: HealthColors.sugar,
+                      icon: Icons.water_drop_outlined,
+                      label: 'Sugar',
+                      reading: sugar,
+                      value: sugar == null ? '—' : CareFormat.number(sugar['value']),
+                      unit: '${sugar?['unit'] ?? 'mg/dL'}',
                     ),
-                  ],
+                  ),
+                ],
                 ),
-              ],
+              ),
               if (widget.connectionId != null) ...[
                 const SizedBox(height: 12),
                 CareCard(
@@ -260,25 +333,67 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text('Notes for $_first', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                      Row(
+                        children: [
+                          const Icon(Icons.chat_bubble_outline_rounded, size: 18, color: AppTheme.tealDark),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text('Notes for $_first', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 4),
                       Text(
                         '$_first sees these in My care team › Care notes.',
                         style: text.bodySmall?.copyWith(color: AppTheme.muted),
                       ),
-                      for (final note in _notes.take(5)) ...[
+                      if (_notes.isEmpty) ...[
                         const SizedBox(height: 10),
-                        Text('${note['text'] ?? ''}', style: text.bodyMedium),
                         Text(
-                          note['received_at'] == null
-                              ? 'You'
-                              : 'You · ${CareFormat.stamp('${note['received_at']}')}',
-                          style: text.bodySmall?.copyWith(color: AppTheme.muted),
+                          'No notes yet. A short reminder helps, like “Please check your BP after lunch.”',
+                          style: text.bodySmall?.copyWith(color: AppTheme.muted, fontStyle: FontStyle.italic),
+                        ),
+                      ],
+                      for (final note in _notes.take(5).toList().reversed) ...[
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 300),
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
+                              decoration: const BoxDecoration(
+                                color: AppTheme.tealSoft,
+                                borderRadius: BorderRadius.only(
+                                  topLeft: Radius.circular(14),
+                                  topRight: Radius.circular(14),
+                                  bottomLeft: Radius.circular(14),
+                                  bottomRight: Radius.circular(4),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text('${note['text'] ?? ''}', style: text.bodyMedium?.copyWith(color: AppTheme.ink)),
+                                  ),
+                                  if (note['received_at'] != null) ...[
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      CareFormat.stamp('${note['received_at']}'),
+                                      style: text.labelSmall?.copyWith(color: AppTheme.muted),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                       ],
                       const SizedBox(height: 12),
                       Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Expanded(
                             child: TextField(
@@ -289,17 +404,35 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
                               maxLength: 500,
                               textCapitalization: TextCapitalization.sentences,
                               decoration: InputDecoration(
-                                hintText: 'Write a note for $_first',
+                                hintText: 'Write a note…',
                                 counterText: '',
                                 isDense: true,
+                                filled: true,
+                                fillColor: const Color(0xFFF8FAFC),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                  borderSide: const BorderSide(color: AppTheme.border),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                  borderSide: const BorderSide(color: AppTheme.border),
+                                ),
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
-                          FilledButton(
+                          IconButton.filled(
                             key: const ValueKey('caregiver-note-send'),
+                            tooltip: 'Send note',
                             onPressed: _sending ? null : _sendNote,
-                            child: Text(_sending ? 'Sending…' : 'Send'),
+                            icon: _sending
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Icon(Icons.send_rounded),
                           ),
                         ],
                       ),

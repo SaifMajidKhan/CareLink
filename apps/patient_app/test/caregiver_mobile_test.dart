@@ -1,4 +1,5 @@
 import 'package:carelink_patient/connected/data/api_client.dart';
+import 'package:carelink_patient/connected/data/patient_labels.dart';
 import 'package:carelink_patient/connected/models/patient_code.dart';
 import 'package:carelink_patient/connected/screens/caregiver_home_screen.dart';
 import 'package:carelink_patient/connected/screens/patient_request_screen.dart';
@@ -124,6 +125,7 @@ void main() {
           user: const {'id': 'test-caregiver', 'role': 'caregiver'},
           onLogout: () async {},
           onRenew: (_) async {},
+          labels: PatientLabels.memory(),
         ),
       ),
     );
@@ -140,7 +142,7 @@ void main() {
     await tester.fling(find.byType(ListView).first, const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
     expect(find.text('People you look after (1)'), findsOneWidget);
-    expect(find.text('Pending requests (0)'), findsOneWidget);
+    expect(find.textContaining('Pending requests'), findsNothing);
     await tester.tap(find.text('Amina'));
     await tester.pumpAndSettle();
     expect(find.text('Medicine UI'), findsOneWidget);
@@ -171,13 +173,14 @@ void main() {
           },
           onLogout: () async {},
           onRenew: (_) async {},
+          labels: PatientLabels.memory(),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Your profile'));
+    await tester.tap(find.byKey(const ValueKey('caregiver-menu')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Your profile'));
+    await tester.tap(find.text('My profile'));
     await tester.pumpAndSettle();
     expect(find.text('Dr. Mariam Khan'), findsOneWidget);
     expect(find.text('Hospital or clinic'), findsOneWidget);
@@ -189,14 +192,54 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Your profile'));
+    await tester.tap(find.byKey(const ValueKey('caregiver-menu')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Your profile'));
+    await tester.tap(find.text('My profile'));
     await tester.pumpAndSettle();
     expect(find.text('City Medical Clinic'), findsOneWidget);
     await tester.enterText(field, '');
     await tester.tap(find.text('Save changes'));
     await tester.pumpAndSettle();
     expect(api.clinicName, isEmpty);
+  });
+
+  testWidgets('caregiver adds a private label like Father with a tag', (
+    tester,
+  ) async {
+    final api = CaregiverApi()..state = 'active';
+    final labels = PatientLabels.memory();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CaregiverHomeScreen(
+          api: api,
+          user: const {'id': 'test-caregiver', 'role': 'caregiver', 'name': 'Nurse Hina'},
+          onLogout: () async {},
+          onRenew: (_) async {},
+          labels: labels,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Hello, Nurse'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('label-edit-$patientId')));
+    await tester.pumpAndSettle();
+    expect(find.text('Label for Amina'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('label-relation-Father')));
+    await tester.enterText(find.byKey(const ValueKey('label-note')), 'Bed 4, Ward B');
+    await tester.ensureVisible(find.byKey(const ValueKey('label-mark-1')));
+    await tester.tap(find.byKey(const ValueKey('label-mark-1')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('label-save')));
+    await tester.tap(find.byKey(const ValueKey('label-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Father'), findsOneWidget);
+    expect(find.text('Bed 4, Ward B'), findsOneWidget);
+    expect((await labels.load())[patientId]?.mark, 1);
+
+    // The label also shows on the person's page.
+    await tester.tap(find.text('Amina'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('caregiver-patient-header')), findsOneWidget);
+    expect(find.text('Father'), findsOneWidget);
   });
 }
