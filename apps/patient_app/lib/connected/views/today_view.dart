@@ -21,6 +21,7 @@ class TodayView extends StatelessWidget {
     required this.onSkip,
     this.allDoses = const [],
     this.onScan,
+    this.onHistory,
     this.onSnooze,
     this.onRecord,
     this.onConflict,
@@ -56,6 +57,7 @@ class TodayView extends StatelessWidget {
   final ValueChanged<Map<String, dynamic>>? onSnooze, onRecord, onConflict;
   final VoidCallback onAdd;
   final VoidCallback? onScan,
+      onHistory,
       onProfile,
       onBloodPressure,
       onSugar,
@@ -217,8 +219,10 @@ class TodayView extends StatelessWidget {
           _NextDoseCard(
             dose: focus,
             taken: summary.taken,
+            skipped: summary.skipped,
             total: summary.total,
             now: _now,
+            onOpen: onHistory,
             onTake: onTake,
             onSkip: onSkip,
             onSnooze: onSnooze,
@@ -372,7 +376,7 @@ class _EmptyToday extends StatelessWidget {
           if (!unavailable && onScan != null) ...[
             FilledButton.icon(
               onPressed: onScan,
-              icon: const Icon(Icons.photo_camera_outlined),
+              icon: const Icon(Icons.document_scanner_outlined),
               label: const Text('Scan a prescription'),
             ),
             const SizedBox(height: 8),
@@ -397,10 +401,15 @@ class _NextDoseCard extends StatelessWidget {
     required this.onTake,
     required this.onSkip,
     required this.onDetails,
+    this.skipped = 0,
     this.onSnooze,
+    this.onOpen,
   });
   final Map<String, dynamic>? dose;
-  final int taken, total;
+  final int taken, total, skipped;
+
+  /// Opens the full day in History.
+  final VoidCallback? onOpen;
   final DateTime now;
   final ValueChanged<Map<String, dynamic>> onTake, onSkip, onDetails;
   final ValueChanged<Map<String, dynamic>>? onSnooze;
@@ -412,16 +421,25 @@ class _NextDoseCard extends StatelessWidget {
     final current = dose;
     final at = current == null ? null : DateTime.tryParse('${current['scheduled_at']}')?.toLocal();
     final due = at != null && !at.isAfter(now);
-    return Container(
+    final doneLine = skipped == 0
+        ? 'Every dose is recorded. Well done.'
+        : '$taken taken · $skipped skipped';
+    return Material(
       key: const ValueKey('next-dose-card'),
+      color: AppTheme.tealDark,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const ValueKey('today-progress-open'),
+        onTap: onOpen,
+        child: Padding(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: AppTheme.tealDark, borderRadius: BorderRadius.circular(22)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              _ProgressRing(done: taken, total: total),
+              _ProgressRing(done: taken, skipped: skipped, total: total),
               const SizedBox(width: 14),
               Expanded(
                 child: current == null
@@ -433,7 +451,7 @@ class _NextDoseCard extends StatelessWidget {
                             'All done for today',
                             style: text.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
                           ),
-                          Text('Every dose is recorded. Well done.', style: text.bodySmall?.copyWith(color: light)),
+                          Text(doneLine, style: text.bodySmall?.copyWith(color: light)),
                         ],
                       )
                     : Column(
@@ -506,31 +524,59 @@ class _NextDoseCard extends StatelessWidget {
               ],
             ),
           ],
+          if (onOpen != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(Icons.history_rounded, size: 16, color: light),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'See today in History',
+                    style: text.labelLarge?.copyWith(color: light, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: light),
+              ],
+            ),
+          ],
         ],
+      ),
+        ),
       ),
     );
   }
 }
 
 class _ProgressRing extends StatelessWidget {
-  const _ProgressRing({required this.done, required this.total});
-  final int done, total;
+  const _ProgressRing({required this.done, required this.total, this.skipped = 0});
+  final int done, total, skipped;
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: '$done of $total taken today',
+    label: '$done of $total taken today${skipped == 0 ? '' : ', $skipped skipped'}',
     child: SizedBox(
       width: 64,
       height: 64,
       child: Stack(
         alignment: Alignment.center,
         children: [
+          // Skipped doses show as an amber part of the ring after the taken part.
+          SizedBox.expand(
+            child: CircularProgressIndicator(
+              value: total == 0 ? 0 : (done + skipped) / total,
+              strokeWidth: 7,
+              strokeCap: StrokeCap.round,
+              backgroundColor: const Color(0xFF2C7A74),
+              color: const Color(0xFFFBBF24),
+            ),
+          ),
           SizedBox.expand(
             child: CircularProgressIndicator(
               value: total == 0 ? 0 : done / total,
               strokeWidth: 7,
               strokeCap: StrokeCap.round,
-              backgroundColor: const Color(0xFF2C7A74),
+              backgroundColor: Colors.transparent,
               color: const Color(0xFF99F6E4),
             ),
           ),
@@ -576,7 +622,7 @@ class _ScanButton extends StatelessWidget {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(color: AppTheme.tealDark, borderRadius: BorderRadius.circular(14)),
-                child: const Icon(Icons.photo_camera_outlined, color: Colors.white, size: 26),
+                child: const Icon(Icons.document_scanner_outlined, color: Colors.white, size: 26),
               ),
               const SizedBox(width: 14),
               Expanded(

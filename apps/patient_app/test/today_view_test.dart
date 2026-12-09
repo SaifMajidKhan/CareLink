@@ -34,7 +34,7 @@ Map<String, dynamic> dose(
 class Calls {
   final taken = <String>[], skipped = <String>[], details = <String>[];
   final recorded = <String>[];
-  var added = 0, scanned = 0;
+  var added = 0, scanned = 0, history = 0;
 }
 
 Future<Calls> showToday(
@@ -43,6 +43,7 @@ Future<Calls> showToday(
   List<Map<String, dynamic>>? allDoses,
   List<Map<String, dynamic>> readings = const [],
   double scale = 1,
+  bool withHistory = false,
 }) async {
   final calls = Calls();
   await tester.pumpWidget(
@@ -68,6 +69,7 @@ Future<Calls> showToday(
           onSnooze: (_) {},
           onAdd: () => calls.added++,
           onScan: () => calls.scanned++,
+          onHistory: withHistory ? () => calls.history++ : null,
           onCare: () {},
           onIdentity: () {},
           onBloodPressure: () {},
@@ -261,5 +263,18 @@ void main() {
       reason: errors.map((e) => e.toString()).join('\n'),
     );
     expect(errors, isEmpty, reason: errors.join('\n'));
+  });
+
+  testWidgets('a skipped dose shows in the summary and the card opens History', (
+    tester,
+  ) async {
+    final calls = await showToday(tester, [
+      dose('Metformin', DateTime(2026, 11, 4, 8), status: 'taken'),
+      dose('Amlodipine', DateTime(2026, 11, 4, 9), status: 'skipped'),
+    ], withHistory: true);
+    expect(find.text('All done for today'), findsOneWidget);
+    expect(find.text('1 taken · 1 skipped'), findsOneWidget);
+    await tester.tap(find.text('See today in History'));
+    expect(calls.history, 1);
   });
 }

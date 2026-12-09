@@ -886,6 +886,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         busy: _busy,
         onAdd: _addSchedule,
         onScan: _scanPrescription,
+        onHistory: () => setState(() => _tab = 1),
       ),
     };
     return Scaffold(
