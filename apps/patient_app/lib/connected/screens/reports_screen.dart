@@ -111,6 +111,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         report: report,
         readings: readings,
         periodLabel: _period.label,
+        doses: widget.doses,
         patientName: widget.patientName.trim().isEmpty ? 'CareLink patient' : widget.patientName.trim(),
         condition: widget.condition.isEmpty ? '' : CareFormat.condition(widget.condition),
         created: _today,

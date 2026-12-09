@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../data/api_client.dart';
+import '../../core/theme/app_theme.dart';
 import '../utils/care_format.dart';
 import '../widgets/bp_monitor_guide.dart';
-import '../widgets/care_action_row.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/care_save_bar.dart';
@@ -107,8 +107,8 @@ class _ReadingFormState extends State<ReadingForm> {
         counterText: '',
         labelText: 'Blood glucose',
         hintText: mmol ? '6.5' : '118',
-        helperText: 'The big number on your meter',
         suffixText: _unit,
+        isDense: true,
         prefixIcon: Padding(
           padding: const EdgeInsets.all(10),
           child: Container(
@@ -258,7 +258,6 @@ class _ReadingFormState extends State<ReadingForm> {
     BpPart part,
     TextEditingController controller,
     String label,
-    String helper,
     String hint,
     String unit,
     String key, {
@@ -278,12 +277,12 @@ class _ReadingFormState extends State<ReadingForm> {
         counterText: '',
         labelText: optional ? '$label (optional)' : label,
         hintText: hint,
-        helperText: helper,
-        suffixText: unit,
+        suffixText: unit.isEmpty ? null : unit,
+        isDense: true,
         prefixIcon: Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(8),
           child: Container(
-            width: 40,
+            width: 36,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: _active == part ? const Color(0xFFFDE68A) : const Color(0xFFE7F2F1),
@@ -305,165 +304,208 @@ class _ReadingFormState extends State<ReadingForm> {
     );
   }
 
+  void _switchKind(String kind) {
+    if (_busy || kind == _kind) return;
+    setState(() {
+      _kind = kind;
+      _unit = kind == 'glucose' ? 'mg/dL' : 'mmHg';
+      _value.clear();
+      _second.clear();
+      _pulse.clear();
+      _active = null;
+      _error = null;
+      FocusManager.instance.primaryFocus?.unfocus();
+    });
+  }
+
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_busy,
-    child: Scaffold(
-      appBar: AppBar(title: const Text('Add a reading')),
-      body: Form(
-        key: _form,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          children: [
-            const CareSectionHeading('Reading type'),
-            DropdownButtonFormField<String>(
-              key: const ValueKey('reading-kind'),
-              initialValue: _kind,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'What did you measure?',
-                prefixIcon: Icon(Icons.monitor_heart_outlined),
-              ),
-              items: const [
-                DropdownMenuItem(
-                  value: 'blood_pressure',
-                  child: Text('Blood pressure'),
-                ),
-                DropdownMenuItem(
-                  value: 'glucose',
-                  child: Text('Blood glucose'),
-                ),
-              ],
-              onChanged: _busy
-                  ? null
-                  : (value) => setState(() {
-                      _kind = value!;
-                      _unit = value == 'glucose' ? 'mg/dL' : 'mmHg';
-                      _value.clear();
-                      _second.clear();
-                      _pulse.clear();
-                      _active = null;
-                      _error = null;
-                      FocusManager.instance.primaryFocus?.unfocus();
-                    }),
-            ),
-            const CareSectionHeading('Measured values'),
-            if (_kind == 'blood_pressure') ...[
-              BpMonitorGuide(
-                focus: _active,
-                systolic: _value.text,
-                diastolic: _second.text,
-                pulse: _pulse.text,
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final pressure = _kind == 'blood_pressure';
+    return PopScope(
+      canPop: !_busy,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Add a reading')),
+        body: Form(
+          key: _form,
+          // Laid out to fit one phone screen; it still scrolls with large text.
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            children: [
+              SegmentedButton<String>(
+                key: const ValueKey('reading-kind'),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: 'blood_pressure',
+                    icon: Icon(Icons.monitor_heart_outlined),
+                    label: Text('Blood pressure'),
+                  ),
+                  ButtonSegment(
+                    value: 'glucose',
+                    icon: Icon(Icons.water_drop_outlined),
+                    label: Text('Sugar'),
+                  ),
+                ],
+                selected: {_kind},
+                onSelectionChanged: _busy ? null : (value) => _switchKind(value.first),
               ),
               const SizedBox(height: 10),
-            ] else ...[
-              SugarMeterGuide(
-                focused: _sugarFocus.hasFocus,
-                value: _value.text,
-                unit: _unit,
-              ),
+              if (pressure)
+                BpMonitorGuide(
+                  focus: _active,
+                  systolic: _value.text,
+                  diastolic: _second.text,
+                  pulse: _pulse.text,
+                )
+              else
+                SugarMeterGuide(
+                  focused: _sugarFocus.hasFocus,
+                  value: _value.text,
+                  unit: _unit,
+                ),
               const SizedBox(height: 10),
-            ],
-            CareCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_kind == 'blood_pressure') ...[
-                    _pressureInput(BpPart.sys, _value, 'Systolic', 'Top number on your machine', '120', 'mmHg', 'reading-value'),
-                    const SizedBox(height: 14),
-                    _pressureInput(BpPart.dia, _second, 'Diastolic', 'Middle number on your machine', '80', 'mmHg', 'reading-secondary'),
-                    const SizedBox(height: 14),
-                    _pressureInput(BpPart.pul, _pulse, 'Pulse', 'Bottom number on your machine', '72', '/min', 'reading-pulse', optional: true),
-                    if (_looksSwapped) ...[
+              CareCard(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (pressure) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: _pressureInput(BpPart.sys, _value, 'Systolic', '120', '', 'reading-value'),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _pressureInput(BpPart.dia, _second, 'Diastolic', '80', '', 'reading-secondary'),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 12),
-                      const CareNotice(
-                        'The top number is usually bigger than the middle one. Did you swap them? Check your machine.',
-                        key: ValueKey('bp-swapped'),
-                        warning: true,
-                      ),
-                    ],
-                  ] else ...[
-                    DropdownButtonFormField<String>(
-                      key: ValueKey('reading-unit-$_unit'),
-                      initialValue: _unit,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Your measurement unit',
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'mg/dL', child: Text('mg/dL')),
-                        DropdownMenuItem(
-                          value: 'mmol/L',
-                          child: Text('mmol/L'),
+                      _pressureInput(BpPart.pul, _pulse, 'Pulse', '72', '/min', 'reading-pulse', optional: true),
+                      if (_looksSwapped) ...[
+                        const SizedBox(height: 10),
+                        const CareNotice(
+                          'The top number is usually bigger than the middle one. Did you swap them? Check your machine.',
+                          key: ValueKey('bp-swapped'),
+                          warning: true,
                         ),
                       ],
-                      onChanged: _busy
-                          ? null
-                          : (value) => setState(() {
-                              _unit = value!;
-                              _value.clear();
-                              _error = null;
-                            }),
+                    ] else ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _sugarInput()),
+                          const SizedBox(width: 8),
+                          SegmentedButton<String>(
+                            key: const ValueKey('reading-unit'),
+                            showSelectedIcon: false,
+                            direction: Axis.vertical,
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity(horizontal: -2, vertical: -4),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            segments: const [
+                              ButtonSegment(value: 'mg/dL', label: Text('mg/dL')),
+                              ButtonSegment(value: 'mmol/L', label: Text('mmol/L')),
+                            ],
+                            selected: {_unit},
+                            onSelectionChanged: _busy
+                                ? null
+                                : (value) => setState(() {
+                                    _unit = value.first;
+                                    _value.clear();
+                                    _error = null;
+                                  }),
+                          ),
+                        ],
+                      ),
+                      if (_unit == 'mmol/L' && _sugarMg != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          '= ${CareFormat.number(_sugarMg!.round())} mg/dL',
+                          key: const ValueKey('sugar-converted'),
+                          style: text.bodyMedium,
+                        ),
+                      ],
+                      // Safety messages only; the app never diagnoses.
+                      if (_sugarMg != null && _sugarMg! < 70) ...[
+                        const SizedBox(height: 10),
+                        const CareNotice(
+                          'Low sugar. If you feel shaky, sweaty or confused, follow the low-sugar plan your doctor gave you now.',
+                          key: ValueKey('sugar-low'),
+                          error: true,
+                        ),
+                      ] else if (_sugarMg != null && _sugarMg! >= 300) ...[
+                        const SizedBox(height: 10),
+                        const CareNotice(
+                          'Very high sugar. Check again. If it stays high or you feel unwell, contact your doctor.',
+                          key: ValueKey('sugar-high'),
+                          warning: true,
+                        ),
+                      ],
+                    ],
+                    // When it was measured: one slim line, tap to change.
+                    const SizedBox(height: 8),
+                    const Divider(height: 1),
+                    InkWell(
+                      key: const ValueKey('reading-time'),
+                      onTap: _busy ? null : _pick,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.event_outlined, size: 20, color: AppTheme.tealDark),
+                            const SizedBox(width: 10),
+                            Text('Measured', style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                CareFormat.stamp(_at.toIso8601String()),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.bodyMedium?.copyWith(color: AppTheme.muted),
+                              ),
+                            ),
+                            Text(
+                              'Change',
+                              style: text.labelLarge?.copyWith(color: AppTheme.tealDark, fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 20),
-                    _sugarInput(),
-                    if (_unit == 'mmol/L' && _sugarMg != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        '= ${CareFormat.number(_sugarMg!.round())} mg/dL',
-                        key: const ValueKey('sugar-converted'),
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ],
-                    // Safety messages only; the app never diagnoses.
-                    if (_sugarMg != null && _sugarMg! < 70) ...[
-                      const SizedBox(height: 12),
-                      const CareNotice(
-                        'Low sugar. If you feel shaky, sweaty or confused, follow the low-sugar plan your doctor gave you now.',
-                        key: ValueKey('sugar-low'),
-                        error: true,
-                      ),
-                    ] else if (_sugarMg != null && _sugarMg! >= 300) ...[
-                      const SizedBox(height: 12),
-                      const CareNotice(
-                        'Very high sugar. Check again. If it stays high or you feel unwell, contact your doctor.',
-                        key: ValueKey('sugar-high'),
-                        warning: true,
-                      ),
-                    ],
                   ],
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                CareNotice(_error!, error: true),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Icon(Icons.cloud_outlined, size: 16, color: AppTheme.muted),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Needs an internet connection to save.',
+                      style: text.bodySmall?.copyWith(color: AppTheme.muted),
+                    ),
+                  ),
                 ],
               ),
-            ),
-            const CareSectionHeading('When was it measured?'),
-            CareCard(
-              padding: EdgeInsets.zero,
-              child: CareActionRow(
-                icon: Icons.event_outlined,
-                title: 'Date and time',
-                subtitle: CareFormat.stamp(_at.toIso8601String()),
-                onTap: _busy ? null : _pick,
-                trailing: const Icon(Icons.edit_outlined, size: 20),
-              ),
-            ),
-            const SizedBox(height: 20),
-            const CareNotice(
-              'An internet connection is needed to save a reading.',
-              icon: Icons.cloud_outlined,
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              CareNotice(_error!, error: true),
             ],
-            const SizedBox(height: 12),
-          ],
+          ),
+        ),
+        bottomNavigationBar: CareSaveBar(
+          label: 'Save reading',
+          busy: _busy,
+          onSave: _save,
         ),
       ),
-      bottomNavigationBar: CareSaveBar(
-        label: 'Save reading',
-        busy: _busy,
-        onSave: _save,
-      ),
-    ),
-  );
+    );
+  }
 }

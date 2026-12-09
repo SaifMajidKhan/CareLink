@@ -215,18 +215,23 @@ void main() {
     tester,
   ) async {
     await open(tester, ReadingForm(api: UiApi()));
-    await tester.tap(find.byKey(const ValueKey('reading-kind')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Blood glucose').last);
+    // Blood pressure | Sugar switch at the top.
+    await tester.tap(
+      find.descendant(of: find.byKey(const ValueKey('reading-kind')), matching: find.text('Sugar')),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('reading-value')), '100');
-    await uiPress(tester, find.byKey(const ValueKey('reading-unit-mg/dL')));
-    await tester.tap(find.text('mmol/L').last);
+    await tester.tap(
+      find.descendant(of: find.byKey(const ValueKey('reading-unit')), matching: find.text('mmol/L')),
+    );
     await tester.pumpAndSettle();
     final field = tester.widget<TextFormField>(
       find.byKey(const ValueKey('reading-value')),
     );
     expect(field.controller!.text, isEmpty);
-    expect(find.byKey(const ValueKey('reading-unit-mmol/L')), findsOneWidget);
+    expect(
+      tester.widget<SegmentedButton<String>>(find.byKey(const ValueKey('reading-unit'))).selected,
+      {'mmol/L'},
+    );
   });
 }

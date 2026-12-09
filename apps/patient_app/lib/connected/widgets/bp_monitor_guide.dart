@@ -103,8 +103,8 @@ class BpMonitorGuide extends StatelessWidget {
       label: 'Blood pressure monitor screen: SYS on top, DIA in the middle, PUL at the bottom',
       child: ExcludeSemantics(
         child: Container(
-          width: 168,
-          padding: const EdgeInsets.all(10),
+          width: 148,
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(color: const Color(0xFF2F3E46), borderRadius: BorderRadius.circular(18)),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -114,11 +114,11 @@ class BpMonitorGuide extends StatelessWidget {
                 decoration: BoxDecoration(color: const Color(0xFFC9D6C3), borderRadius: BorderRadius.circular(10)),
                 child: Column(
                   children: [
-                    _row(BpPart.sys, 'SYS', systolic, '120', 32),
+                    _row(BpPart.sys, 'SYS', systolic, '120', 28),
                     const SizedBox(height: 3),
-                    _row(BpPart.dia, 'DIA', diastolic, '80', 32),
+                    _row(BpPart.dia, 'DIA', diastolic, '80', 28),
                     const SizedBox(height: 3),
-                    _row(BpPart.pul, 'PUL', pulse, '72', 22),
+                    _row(BpPart.pul, 'PUL', pulse, '72', 20),
                   ],
                 ),
               ),
@@ -128,8 +128,8 @@ class BpMonitorGuide extends StatelessWidget {
                 children: [
                   for (final filled in const [false, true, false])
                     Container(
-                      width: 26,
-                      height: 26,
+                      width: 22,
+                      height: 22,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: filled ? const Color(0xFF3C4E57) : null,

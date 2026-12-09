@@ -65,8 +65,9 @@ void main() {
 
   testWidgets('mmol/L readings show the mg/dL value too', (tester) async {
     await show(tester, ReadingForm(api: UiApi(), initialKind: 'glucose'));
-    await uiPress(tester, find.byKey(const ValueKey('reading-unit-mg/dL')));
-    await tester.tap(find.text('mmol/L').last);
+    await tester.tap(
+      find.descendant(of: find.byKey(const ValueKey('reading-unit')), matching: find.text('mmol/L')),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('reading-value')), '6.5');
     await tester.pumpAndSettle();
@@ -76,6 +77,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('sugar-low')), findsOneWidget);
   });
+
+  for (final kind in ['blood_pressure', 'glucose']) {
+    testWidgets('the $kind form fits one phone screen without scrolling', (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await show(tester, ReadingForm(api: UiApi(), initialKind: kind));
+      final field = kind == 'glucose' ? 'reading-value' : 'reading-pulse';
+      expect(find.byKey(ValueKey(field)).hitTestable(), findsOneWidget);
+      expect(find.text('Measured').hitTestable(), findsOneWidget);
+      expect(find.text('Save reading').hitTestable(), findsOneWidget);
+    });
+  }
 
   testWidgets('the scan guide walks through the steps once and can replay', (tester) async {
     await tester.pumpWidget(
