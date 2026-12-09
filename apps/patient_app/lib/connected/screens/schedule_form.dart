@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../data/account_store.dart';
 import '../data/api_client.dart';
 import '../utils/care_format.dart';
-import '../widgets/care_action_row.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/care_save_bar.dart';
 
+/// Add a medicine: name, how much, when (tap Morning / Afternoon /
+/// Evening / Night or add another time), with food, dates and whether it
+/// is important. CareLink never chooses doses; it records what was prescribed.
 class ScheduleForm extends StatefulWidget {
   const ScheduleForm({super.key, required this.api});
   final ApiClient api;
@@ -15,129 +18,144 @@ class ScheduleForm extends StatefulWidget {
   State<ScheduleForm> createState() => _ScheduleFormState();
 }
 
+class _Slot {
+  const _Slot(this.label, this.icon, this.time);
+  final String label;
+  final IconData icon;
+  final String time;
+}
+
+const _slots = [
+  _Slot('Morning', Icons.wb_twilight_rounded, '08:00'),
+  _Slot('Afternoon', Icons.wb_sunny_outlined, '14:00'),
+  _Slot('Evening', Icons.wb_cloudy_outlined, '18:00'),
+  _Slot('Night', Icons.nightlight_outlined, '22:00'),
+];
+
 class _ScheduleFormState extends State<ScheduleForm> {
   final _form = GlobalKey<FormState>();
-  final _name = TextEditingController(),
-      _dose = TextEditingController(),
-      _zone = TextEditingController(text: 'Asia/Karachi');
-  final List<String> _times = [];
+  final _name = TextEditingController(), _amount = TextEditingController();
+  static const _zone = 'Asia/Karachi';
+  final Set<String> _times = {};
+  String? _food;
   DateTime _start = DateTime.now();
   DateTime? _end;
-  bool _busy = false;
-  bool _important = false;
+  bool _busy = false, _important = false;
   String? _error;
 
   @override
   void dispose() {
     _name.dispose();
-    _dose.dispose();
-    _zone.dispose();
+    _amount.dispose();
     super.dispose();
   }
 
-  Future<void> _addTime() async {
+  List<String> get _sorted => _times.toList()..sort();
+
+  Future<void> _otherTime() async {
     final picked = await showTimePicker(
       context: context,
-      initialTime: const TimeOfDay(hour: 8, minute: 0),
-      helpText: 'Choose a daily time',
+      initialTime: const TimeOfDay(hour: 12, minute: 0),
+      helpText: 'Add another time',
     );
     if (picked == null || !mounted) return;
-    final time =
-        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    final time = '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
     setState(() {
-      if (!_times.contains(time)) _times.add(time);
-      _times.sort();
+      if (_times.length < 8) _times.add(time);
       _error = null;
     });
   }
 
-  Future<void> _pickStart() async {
-    final picked = await showDatePicker(
+  Future<void> _dates() async {
+    await showModalBottomSheet<void>(
       context: context,
-      initialDate: _start,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-      helpText: 'First scheduled day',
-    );
-    if (picked != null && mounted) {
-      setState(() {
-        _start = picked;
-        if (_end != null && _end!.isBefore(_start)) _end = null;
-      });
-    }
-  }
-
-  Future<void> _pickEnd() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _end ?? _start,
-      firstDate: _start,
-      lastDate: _start.add(const Duration(days: 730)),
-      helpText: 'Last scheduled day',
-    );
-    if (picked != null && mounted) setState(() => _end = picked);
-  }
-
-  Future<void> _save() async {
-    if (!_form.currentState!.validate() || _times.isEmpty) {
-      setState(
-        () =>
-            _error = _times.isEmpty ? 'Choose at least one daily time.' : null,
-      );
-      return;
-    }
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Review your schedule'),
-        content: SizedBox(
-          width: 340,
-          child: SingleChildScrollView(
+      showDragHandle: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  _name.text.trim(),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 10),
-                Text(_dose.text.trim()),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final time in _times)
-                      Chip(label: Text(CareFormat.clock(time))),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(CareFormat.zone(_zone.text.trim())),
+                Text('Start and end', style: Theme.of(sheet).textTheme.titleLarge),
                 const SizedBox(height: 8),
-                Text(
-                  'From ${CareFormat.date(_start, year: true)}${_end == null ? ' · Ongoing' : ' to ${CareFormat.date(_end!, year: true)}'}',
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.play_circle_outline_rounded, color: AppTheme.tealDark),
+                  title: const Text('First day'),
+                  subtitle: Text(CareFormat.date(_start, year: true)),
+                  trailing: const Text('Change'),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: sheet,
+                      initialDate: _start,
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                      helpText: 'First day',
+                    );
+                    if (picked == null) return;
+                    setState(() {
+                      _start = picked;
+                      if (_end != null && _end!.isBefore(_start)) _end = null;
+                    });
+                    setSheet(() {});
+                  },
                 ),
-                const SizedBox(height: 18),
-                const CareNotice(
-                  'Use the instructions you were prescribed. CareLink does not choose or change doses.',
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.event_available_outlined, color: AppTheme.tealDark),
+                  title: const Text('Last day'),
+                  subtitle: Text(_end == null ? 'No end date' : CareFormat.date(_end!, year: true)),
+                  trailing: const Text('Change'),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: sheet,
+                      initialDate: _end ?? _start,
+                      firstDate: _start,
+                      lastDate: _start.add(const Duration(days: 730)),
+                      helpText: 'Last day',
+                    );
+                    if (picked == null) return;
+                    setState(() => _end = picked);
+                    setSheet(() {});
+                  },
                 ),
+                if (_end != null)
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _end = null);
+                      setSheet(() {});
+                    },
+                    child: const Text('No end date'),
+                  ),
+                const SizedBox(height: 8),
+                FilledButton(onPressed: () => Navigator.pop(sheet), child: const Text('Done')),
               ],
             ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Back'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Save schedule'),
-          ),
-        ],
       ),
     );
-    if (accepted != true || !mounted) return;
+  }
+
+  String get _dateLine {
+    final today = DateUtils.isSameDay(_start, DateTime.now());
+    final from = today ? 'From today' : 'From ${CareFormat.date(_start)}';
+    return '$from · ${_end == null ? 'no end date' : 'until ${CareFormat.date(_end!)}'}';
+  }
+
+  String get _instructions => [
+    _amount.text.trim(),
+    if (_food != null) '$_food food',
+  ].join(' ');
+
+  Future<void> _save() async {
+    final valid = _form.currentState!.validate();
+    if (!valid || _times.isEmpty) {
+      setState(() => _error = _times.isEmpty ? 'Choose when you take it.' : null);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -145,11 +163,11 @@ class _ScheduleFormState extends State<ScheduleForm> {
     try {
       await widget.api.call('POST', '/schedules', {
         'name': _name.text.trim(),
-        'instructions': _dose.text.trim(),
-        'times': _times,
+        'instructions': _instructions,
+        'times': _sorted,
         'start': dayKey(_start),
         'end': _end == null ? null : dayKey(_end!),
-        'timezone': _zone.text.trim(),
+        'timezone': _zone,
         'important': _important,
       });
       if (mounted) Navigator.pop(context, true);
@@ -161,171 +179,218 @@ class _ScheduleFormState extends State<ScheduleForm> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_busy,
-    child: Scaffold(
-      appBar: AppBar(title: const Text('Add a medicine')),
-      body: Form(
-        key: _form,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          children: [
-            const Text('Use the medicine instructions from your care plan.'),
-            const CareSectionHeading('Medicine details'),
-            CareCard(
-              child: Column(
-                children: [
-                  TextFormField(
-                    key: const ValueKey('schedule-name'),
-                    controller: _name,
-                    readOnly: _busy,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      labelText: 'Medicine name',
-                      prefixIcon: Icon(Icons.medication_outlined),
-                    ),
-                    validator: (value) => (value ?? '').trim().isEmpty
-                        ? 'Enter the medicine name.'
-                        : value!.trim().length > 100
-                        ? 'Use 100 characters or fewer.'
-                        : null,
-                  ),
-                  const SizedBox(height: 20),
-                  TextFormField(
-                    key: const ValueKey('schedule-instructions'),
-                    controller: _dose,
-                    readOnly: _busy,
-                    minLines: 2,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      labelText: 'Dose and instructions',
-                      helperText: 'Copy the instructions you were given.',
-                    ),
-                    validator: (value) => (value ?? '').trim().isEmpty
-                        ? 'Enter your prescribed instructions.'
-                        : value!.trim().length > 300
-                        ? 'Use 300 characters or fewer.'
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-            const CareSectionHeading('Daily times'),
-            CareCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('Choose each time from your existing schedule.'),
-                  const SizedBox(height: 16),
-                  if (_times.isNotEmpty) ...[
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 10,
-                      children: [
-                        for (final time in _times)
-                          InputChip(
-                            label: Text(CareFormat.clock(time)),
-                            deleteButtonTooltipMessage:
-                                'Remove ${CareFormat.clock(time)}',
-                            onDeleted: _busy
-                                ? null
-                                : () => setState(() => _times.remove(time)),
-                          ),
-                      ],
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final custom = _sorted.where((t) => !_slots.any((s) => s.time == t)).toList();
+    return PopScope(
+      canPop: !_busy,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Add a medicine')),
+        body: Form(
+          key: _form,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            children: [
+              CareCard(
+                child: Column(
+                  children: [
+                    TextFormField(
+                      key: const ValueKey('schedule-name'),
+                      controller: _name,
+                      readOnly: _busy,
+                      textCapitalization: TextCapitalization.sentences,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'Medicine name',
+                        hintText: 'For example, Amlodipine 5 mg',
+                        prefixIcon: Icon(Icons.medication_outlined),
+                      ),
+                      validator: (value) => (value ?? '').trim().isEmpty
+                          ? 'Enter the medicine name.'
+                          : value!.trim().length > 100
+                          ? 'Use 100 characters or fewer.'
+                          : null,
                     ),
                     const SizedBox(height: 14),
+                    TextFormField(
+                      key: const ValueKey('schedule-instructions'),
+                      controller: _amount,
+                      readOnly: _busy,
+                      textInputAction: TextInputAction.done,
+                      decoration: const InputDecoration(
+                        labelText: 'How much',
+                        hintText: 'For example, 1 tablet',
+                        prefixIcon: Icon(Icons.scale_outlined),
+                      ),
+                      validator: (value) => (value ?? '').trim().isEmpty
+                          ? 'Enter how much you take, as prescribed.'
+                          : value!.trim().length > 250
+                          ? 'Use 250 characters or fewer.'
+                          : null,
+                    ),
                   ],
-                  OutlinedButton.icon(
-                    onPressed: _busy || _times.length >= 8 ? null : _addTime,
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Add daily time'),
-                  ),
-                  const SizedBox(height: 10),
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    childrenPadding: const EdgeInsets.only(top: 12),
-                    title: const Text('Time zone'),
-                    subtitle: Text(CareFormat.zone(_zone.text)),
-                    children: [
-                      TextFormField(
-                        controller: _zone,
-                        readOnly: _busy,
-                        decoration: const InputDecoration(
-                          labelText: 'Schedule time zone',
-                          helperText:
-                              'Times stay in this zone when you travel.',
+                ),
+              ),
+              const CareSectionHeading('When do you take it?'),
+              // Two rows of two: Morning, Afternoon / Evening, Night.
+              for (final row in [_slots.sublist(0, 2), _slots.sublist(2)]) ...[
+                Row(
+                  children: [
+                    for (final slot in row) ...[
+                      if (slot != row.first) const SizedBox(width: 10),
+                      Expanded(
+                        child: _SlotButton(
+                          key: ValueKey('slot-${slot.label}'),
+                          slot: slot,
+                          selected: _times.contains(slot.time),
+                          onTap: _busy
+                              ? null
+                              : () => setState(() {
+                                  _times.contains(slot.time) ? _times.remove(slot.time) : _times.add(slot.time);
+                                  _error = null;
+                                }),
                         ),
-                        validator: (value) => (value ?? '').trim().isEmpty
-                            ? 'Enter a time zone.'
-                            : null,
-                        onChanged: (_) => setState(() {}),
                       ),
                     ],
-                  ),
-                ],
+                  ],
+                ),
+                if (row.first == _slots.first) const SizedBox(height: 10),
+              ],
+              if (custom.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final time in custom)
+                      InputChip(
+                        label: Text(CareFormat.clock(time)),
+                        deleteButtonTooltipMessage: 'Remove ${CareFormat.clock(time)}',
+                        onDeleted: _busy ? null : () => setState(() => _times.remove(time)),
+                      ),
+                  ],
+                ),
+              ],
+              if (_error != null && _times.isEmpty) ...[
+                const SizedBox(height: 8),
+                Text(_error!, style: text.bodyMedium?.copyWith(color: AppTheme.danger)),
+              ],
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('schedule-other-time'),
+                  onPressed: _busy || _times.length >= 8 ? null : _otherTime,
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Other time'),
+                ),
               ),
-            ),
-            const CareSectionHeading('Schedule dates'),
-            CareCard(
-              padding: EdgeInsets.zero,
-              child: Column(
+              const CareSectionHeading('With food?'),
+              Wrap(
+                spacing: 8,
                 children: [
-                  CareActionRow(
-                    icon: Icons.calendar_today_outlined,
-                    title: 'First day',
-                    subtitle: CareFormat.date(_start, year: true),
-                    onTap: _busy ? null : _pickStart,
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 18),
-                    child: Divider(),
-                  ),
-                  CareActionRow(
-                    icon: Icons.event_available_outlined,
-                    title: 'End date',
-                    subtitle: _end == null
-                        ? 'Ongoing · optional'
-                        : CareFormat.date(_end!, year: true),
-                    onTap: _busy ? null : _pickEnd,
-                  ),
-                  if (_end != null)
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() => _end = null),
-                      child: const Text('Keep this schedule ongoing'),
+                  for (final (value, label) in const [('before', 'Before'), ('with', 'With'), ('after', 'After')])
+                    ChoiceChip(
+                      key: ValueKey('food-$value'),
+                      label: Text(label),
+                      selected: _food == value,
+                      showCheckmark: false,
+                      onSelected: _busy ? null : (on) => setState(() => _food = on ? value : null),
                     ),
                 ],
               ),
-            ),
-            const CareSectionHeading('Caregiver alerts'),
-            CareCard(
-              padding: EdgeInsets.zero,
-              child: SwitchListTile(
-                key: const ValueKey('schedule-important'),
-                value: _important,
-                onChanged: _busy ? null : (value) => setState(() => _important = value),
-                secondary: const Icon(Icons.star_outline_rounded),
-                title: const Text('Important medicine'),
-                subtitle: const Text(
-                  'If a dose is not confirmed within 1 hour, or you report it skipped, your approved caregivers are alerted.',
+              const SizedBox(height: 16),
+              CareCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    ListTile(
+                      key: const ValueKey('schedule-dates'),
+                      leading: const Icon(Icons.calendar_today_outlined, color: AppTheme.tealDark),
+                      title: const Text('Start and end'),
+                      subtitle: Text(_dateLine),
+                      trailing: Text('Change', style: text.labelLarge?.copyWith(color: AppTheme.tealDark)),
+                      onTap: _busy ? null : _dates,
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      key: const ValueKey('schedule-important'),
+                      value: _important,
+                      onChanged: _busy ? null : (value) => setState(() => _important = value),
+                      secondary: Icon(
+                        _important ? Icons.star_rounded : Icons.star_outline_rounded,
+                        color: _important ? const Color(0xFFD97706) : AppTheme.muted,
+                      ),
+                      title: const Text('Important medicine'),
+                      subtitle: const Text('Your caregiver is alerted if a dose is missed'),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 20),
-              CareNotice(_error!, error: true),
+              if (_error != null && _times.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                CareNotice(_error!, error: true),
+              ],
+              const SizedBox(height: 12),
+              Text(
+                'Use the dose and times you were prescribed. CareLink does not choose or change doses.',
+                style: text.bodySmall?.copyWith(color: AppTheme.muted),
+              ),
             ],
-            const SizedBox(height: 20),
-          ],
+          ),
+        ),
+        bottomNavigationBar: CareSaveBar(label: 'Save medicine', busy: _busy, onSave: _save),
+      ),
+    );
+  }
+}
+
+class _SlotButton extends StatelessWidget {
+  const _SlotButton({super.key, required this.slot, required this.selected, this.onTap});
+  final _Slot slot;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? const Color(0xFFE3F1EF) : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: selected ? AppTheme.tealDark : AppTheme.border, width: selected ? 2 : 1),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                Icon(slot.icon, size: 20, color: selected ? AppTheme.tealDark : AppTheme.muted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(slot.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                      Text(CareFormat.clock(slot.time), maxLines: 1, style: text.bodySmall?.copyWith(color: AppTheme.muted)),
+                    ],
+                  ),
+                ),
+                Icon(
+                  selected ? Icons.check_circle_rounded : Icons.circle_outlined,
+                  size: 20,
+                  color: selected ? AppTheme.tealDark : const Color(0xFFC8D3D1),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
-      bottomNavigationBar: CareSaveBar(
-        label: 'Review and save',
-        busy: _busy,
-        icon: Icons.arrow_forward_rounded,
-        onSave: _save,
-      ),
-    ),
-  );
+    );
+  }
 }

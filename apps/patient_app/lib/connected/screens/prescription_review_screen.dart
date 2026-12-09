@@ -209,7 +209,7 @@ class _PrescriptionReviewScreenState extends State<PrescriptionReviewScreen> {
     final attention = _drafts.where((d) => d.needsAttention && !d.saved).length;
     final ready = _ready.length;
     return Scaffold(
-      appBar: AppBar(title: const Text('Check medicines')),
+      appBar: AppBar(title: const Text('Check your medicines')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
@@ -280,6 +280,11 @@ class _PrescriptionReviewScreenState extends State<PrescriptionReviewScreen> {
             const SizedBox(height: 14),
             CareNotice(_error!, error: true, icon: Icons.error_outline_rounded),
           ],
+          const SizedBox(height: 16),
+          Text(
+            'CareLink reads the slip with AI. It can make mistakes, so always compare with the prescription.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
+          ),
         ],
       ),
       bottomNavigationBar: CareSaveBar(

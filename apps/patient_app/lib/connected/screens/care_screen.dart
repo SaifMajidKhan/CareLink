@@ -147,10 +147,11 @@ class _CareScreenState extends State<CareScreen> {
               Text('From ${row['caregiver_name']}'),
               const SizedBox(height: 24),
               if (notes.isEmpty)
-                const CareEmptyState(
+                CareEmptyState(
                   icon: Icons.notes_rounded,
-                  title: 'A space for a little support',
-                  message: 'Notes from this care connection will appear here.',
+                  title: 'No notes yet',
+                  message:
+                      '${row['caregiver_name']} can write you short notes from their CareLink app, like a reminder to check your BP. They appear here.',
                 ),
               for (final note in notes) ...[
                 CareCard(

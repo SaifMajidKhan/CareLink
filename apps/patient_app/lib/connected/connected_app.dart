@@ -10,7 +10,8 @@ import 'data/account_store.dart';
 import 'screens/caregiver_home_screen.dart';
 import 'screens/sign_in_screen.dart';
 import 'screens/dashboard.dart';
-import 'screens/guest_home_screen.dart';
+import 'screens/intro_screen.dart';
+import 'screens/welcome_screen.dart';
 
 class ConnectedCareLinkApp extends StatefulWidget {
   const ConnectedCareLinkApp({super.key});
@@ -31,6 +32,13 @@ class _ConnectedCareLinkAppState extends State<ConnectedCareLinkApp> {
   AccountStore? _store;
   bool _loading = true;
   String? _error;
+
+  /// The animated intro shows once, on the first open of the app.
+  bool _showIntro = false;
+
+  /// A patient who just created an account goes on to "Add your medicines".
+  bool _newAccount = false;
+  static const _introKey = 'carelink_intro_seen';
   @override
   void initState() {
     super.initState();
@@ -38,6 +46,11 @@ class _ConnectedCareLinkAppState extends State<ConnectedCareLinkApp> {
   }
 
   Future<void> _restore() async {
+    try {
+      _showIntro = await _secure.read(key: _introKey) == null;
+    } catch (_) {
+      _showIntro = false;
+    }
     try {
       final raw = await _secure.read(key: 'carelink_session');
       if (raw != null) _setSession(Map<String, dynamic>.from(jsonDecode(raw)));
@@ -77,7 +90,17 @@ class _ConnectedCareLinkAppState extends State<ConnectedCareLinkApp> {
     _store = role == AccountRole.patient ? AccountStore(api, user['id']) : null;
   }
 
+  Future<void> _finishIntro() async {
+    try {
+      await _secure.write(key: _introKey, value: '1');
+    } catch (_) {
+      // Showing it again next time is harmless.
+    }
+    if (mounted) setState(() => _showIntro = false);
+  }
+
   Future<void> _signedIn(String server, Map<String, dynamic> data) async {
+    _newAccount = data.remove('new_account') == true && data['user']?['role'] == 'patient';
     data['server'] = server;
     await _secure.write(key: 'carelink_session', value: jsonEncode(data));
     if (mounted) setState(() => _setSession(data));
@@ -100,6 +123,7 @@ class _ConnectedCareLinkAppState extends State<ConnectedCareLinkApp> {
         builder: (loginContext) => SignInScreen(
           initialRegister: register,
           registrationRole: registrationRole,
+          onChangeRole: () => Navigator.of(loginContext).pop(),
           onSignedIn: (server, data) async {
             await _signedIn(server, data);
             if (loginContext.mounted) Navigator.of(loginContext).pop();
@@ -181,11 +205,14 @@ class _ConnectedCareLinkAppState extends State<ConnectedCareLinkApp> {
               ),
             ),
           )
+        : _session == null && _showIntro
+        ? IntroScreen(onDone: _finishIntro)
         : _session == null
         ? Builder(
-            builder: (pageContext) => GuestHomeScreen(
-              onAuthenticate: (register, role) =>
-                  _authenticate(pageContext, register, role),
+            builder: (pageContext) => WelcomeScreen(
+              onContinue: (role) => _authenticate(pageContext, true, role),
+              onSignIn: () => _authenticate(pageContext, false, AccountRole.patient),
+              onWatchIntro: () => setState(() => _showIntro = true),
             ),
           )
         : _store == null
@@ -203,6 +230,7 @@ class _ConnectedCareLinkAppState extends State<ConnectedCareLinkApp> {
             onLogout: _logout,
             onRenew: _renew,
             onProfileChanged: _profileChanged,
+            firstRun: _newAccount,
           ),
   );
 }

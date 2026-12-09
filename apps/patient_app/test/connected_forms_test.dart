@@ -136,11 +136,12 @@ void main() {
   ) async {
     final api = UiApi();
     await open(tester, ScheduleForm(api: api));
-    await tester.tap(find.text('Review and save'));
+    await tester.tap(find.text('Save medicine'));
     await tester.pumpAndSettle();
     expect(api.writes, isEmpty);
     expect(find.text('Enter the medicine name.'), findsOneWidget);
-    expect(find.text('Enter your prescribed instructions.'), findsOneWidget);
+    expect(find.text('Enter how much you take, as prescribed.'), findsOneWidget);
+    expect(find.text('Choose when you take it.'), findsOneWidget);
   });
 
   testWidgets(

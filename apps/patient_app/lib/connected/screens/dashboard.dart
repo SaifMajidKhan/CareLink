@@ -20,6 +20,7 @@ import 'care_identity_screen.dart';
 import 'edit_profile_screen.dart';
 import 'manage_schedules_screen.dart';
 import 'privacy_policy_screen.dart';
+import 'welcome_screen.dart';
 import 'delete_account_screen.dart';
 import '../views/today_view.dart';
 import '../views/history_view.dart';
@@ -41,12 +42,16 @@ class Dashboard extends StatefulWidget {
     required this.onLogout,
     required this.onRenew,
     this.onProfileChanged,
+    this.firstRun = false,
   });
   final AccountStore store;
   final Map<String, dynamic> user;
   final Future<void> Function() onLogout;
   final Future<void> Function(BuildContext) onRenew;
   final Future<void> Function(Map<String, dynamic>)? onProfileChanged;
+
+  /// Just signed up: offer "Add your medicines" once.
+  final bool firstRun;
   @override
   State<Dashboard> createState() => _DashboardState();
 }
@@ -61,6 +66,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   /// Shown on Today and Health; loaded in the background.
   List<Map<String, dynamic>> _readings = [];
   List<String> _caregivers = [];
+
+  /// Caregivers waiting for this patient's approval: (connection id, name).
+  List<(String, String)> _requests = [];
   int? _steps, _heartRate;
   DateTime? _heartAt;
   DateTime? _extrasAt;
@@ -76,8 +84,16 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     super.initState();
     _profileData = Map<String, dynamic>.from(widget.user);
     WidgetsBinding.instance.addObserver(this);
+    if (widget.firstRun) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _welcome());
+    }
     reminders.onAction = (payload, action) async {
       final dose = Map<String, dynamic>.from(jsonDecode(payload));
+      if (dose['type'] == 'care_request') {
+        // "New care request" notification: open My care team to review it.
+        if (mounted) await _care();
+        return;
+      }
       if (dose['account'] != store.scope) return;
       await _refresh();
       if (!mounted) return;
@@ -218,6 +234,53 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final extras = _extrasAt;
     if (extras == null || DateTime.now().difference(extras) > const Duration(minutes: 5)) {
       unawaited(_loadExtras());
+    } else {
+      unawaited(_checkConnections());
+    }
+  }
+
+  /// Caregivers and care requests. Runs with every refresh (about once a
+  /// minute while CareLink is open) and pops up a notification once for each
+  /// new request.
+  Future<void> _checkConnections() async {
+    try {
+      final rows = await store.api.call('GET', '/connections');
+      if (rows is! List || !mounted) return;
+      final mine = [
+        for (final row in rows.whereType<Map>())
+          if (row['patient'] == store.userId) row,
+      ];
+      final requests = [
+        for (final row in mine)
+          if (row['state'] == 'pending') ('${row['id']}', '${row['caregiver_name'] ?? 'A caregiver'}'),
+      ];
+      setState(() {
+        _caregivers = [
+          for (final row in mine)
+            if (row['state'] == 'active') '${row['caregiver_name']}',
+        ];
+        _requests = requests;
+      });
+      final seen = <String>{
+        for (final id in ((await store.cached('notified_requests'))?['data'] as List? ?? const [])) '$id',
+      };
+      final fresh = requests.where((r) => !seen.contains(r.$1)).toList();
+      if (fresh.isEmpty) return;
+      try {
+        await reminders.permission();
+      } catch (_) {
+        // The card on Today still shows the request.
+      }
+      for (final (id, name) in fresh) {
+        try {
+          await reminders.careRequest(id, name);
+        } catch (_) {
+          // The card on Today still shows the request.
+        }
+      }
+      await store.cache('notified_requests', [...seen, for (final r in fresh) r.$1]);
+    } catch (_) {
+      // Offline: the care team card keeps its last state.
     }
   }
 
@@ -241,20 +304,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     } catch (_) {
       // Readings stay as they were.
     }
-    try {
-      final rows = await store.api.call('GET', '/connections');
-      if (rows is List && mounted) {
-        setState(
-          () => _caregivers = [
-            for (final row in rows.whereType<Map>())
-              if (row['state'] == 'active' && row['patient'] == store.userId)
-                '${row['caregiver_name']}',
-          ],
-        );
-      }
-    } catch (_) {
-      // The care team card shows "Add a caregiver".
-    }
+    await _checkConnections();
     if (!Platform.isAndroid) return;
     try {
       final source = HealthConnectSource();
@@ -351,6 +401,25 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         );
     }
     if (mounted) await _refresh();
+  }
+
+  Future<void> _welcome() async {
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (page) => SetupFirstMedScreen(
+          onScan: () {
+            Navigator.pop(page);
+            _scanPrescription();
+          },
+          onType: () {
+            Navigator.pop(page);
+            _addSchedule();
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _scanPrescription() async {
@@ -614,7 +683,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       context,
       MaterialPageRoute(
         builder: (_) =>
-            ManageSchedulesScreen(api: store.api, patientId: store.userId),
+            ManageSchedulesScreen(
+              api: store.api,
+              patientId: store.userId,
+              onScan: _scanPrescription,
+            ),
       ),
     );
     if (mounted) await _refresh();
@@ -784,6 +857,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         onDelete: _deleteAccount,
       ),
       _ => TodayView(
+        requests: [for (final r in _requests) r.$2],
         unavailable: _updated == null && _message != null,
         onRetry: _refresh,
         name: '${_profileData['name']}',

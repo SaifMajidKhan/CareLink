@@ -46,7 +46,8 @@ void main() {
     await launch(tester, UiStore(UiApi()));
     await uiPress(tester, find.text('Add your first medicine'));
     expect(find.byKey(const ValueKey('schedule-name')), findsOneWidget);
-    expect(find.text('Dose and instructions'), findsOneWidget);
+    expect(find.text('How much'), findsOneWidget);
+    expect(find.text('When do you take it?'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

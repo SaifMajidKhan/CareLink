@@ -54,6 +54,26 @@ class Reminders {
     }
   }
 
+  /// A pop-up when someone asks to see this patient's updates.
+  Future<void> careRequest(String connectionId, String name) async {
+    await initialize();
+    await _plugin.show(
+      id: id('request:$connectionId', 9),
+      title: 'New care request',
+      body: '$name wants to see your medicine updates. Open CareLink to review and approve.',
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'carelink_requests',
+          'Care requests',
+          channelDescription: 'When a caregiver asks to connect with you',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+      payload: jsonEncode({'type': 'care_request', 'connection': connectionId}),
+    );
+  }
+
   Future<void> cancelAll() async {
     await initialize();
     await _plugin.cancelAll();

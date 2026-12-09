@@ -16,9 +16,13 @@ class ManageSchedulesScreen extends StatefulWidget {
     super.key,
     required this.api,
     required this.patientId,
+    this.onScan,
   });
   final ApiClient api;
   final String patientId;
+
+  /// Opens the prescription scanner; the list reloads afterwards.
+  final Future<void> Function()? onScan;
   @override
   State<ManageSchedulesScreen> createState() => _ManageSchedulesScreenState();
 }
@@ -341,10 +345,20 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
         ? 'until ${CareFormat.date(DateTime.parse(row['end']))}'
         : 'stopped ${CareFormat.date(DateTime.parse(row['end']))}';
     return CareCard(
-      padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
       onTap: _busy ? null : () => _actions(row),
       child: Row(
         children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: active ? const Color(0xFFE3F1EF) : const Color(0xFFEEF2F6),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(Icons.medication_rounded, color: active ? AppTheme.tealDark : AppTheme.muted, size: 22),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -410,23 +424,62 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
     appBar: AppBar(
       title: const Text('My medicines'),
       actions: [
-        IconButton(
-          tooltip: 'Refresh schedules',
-          onPressed: _busy ? null : _load,
-          icon: const Icon(Icons.refresh_rounded),
+        IconButton.filledTonal(
+          key: const ValueKey('add-medicine'),
+          tooltip: 'Add a medicine',
+          onPressed: _busy ? null : _add,
+          style: IconButton.styleFrom(
+            backgroundColor: const Color(0xFFE3F1EF),
+            foregroundColor: AppTheme.tealDark,
+          ),
+          icon: const Icon(Icons.add_rounded),
         ),
+        const SizedBox(width: 8),
       ],
     ),
     body: RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 100),
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
         children: [
           if (_busy) const LinearProgressIndicator(),
           if (_error != null) ...[
             CareNotice(_error!, error: true),
             const SizedBox(height: 16),
+          ],
+          if (widget.onScan != null && _rows.isNotEmpty) ...[
+            Material(
+              color: const Color(0xFFE3F1EF),
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                key: const ValueKey('scan-more'),
+                borderRadius: BorderRadius.circular(16),
+                onTap: _busy
+                    ? null
+                    : () async {
+                        await widget.onScan!();
+                        if (mounted) await _load();
+                      },
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                  child: Row(
+                    children: [
+                      Icon(Icons.document_scanner_outlined, color: AppTheme.tealDark),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Scan a prescription to add more',
+                          style: TextStyle(color: AppTheme.tealDark, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: AppTheme.tealDark),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
           ],
           if (!_busy && _rows.isEmpty)
             CareEmptyState(
@@ -453,15 +506,15 @@ class _ManageSchedulesScreenState extends State<ManageSchedulesScreen> {
                 ],
               ],
             ),
+          if (_rows.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Tap ⋮ to set an end date, stop or delete. Medicines with dose records can be stopped, not deleted, so your history stays. The star marks an important medicine.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
+            ),
+          ],
         ],
       ),
     ),
-    floatingActionButton: _rows.isEmpty
-        ? null
-        : FloatingActionButton.extended(
-            onPressed: _add,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Add medicine'),
-          ),
   );
 }

@@ -18,6 +18,7 @@ class SignInScreen extends StatefulWidget {
     this.registrationRole = AccountRole.patient,
     this.api,
     this.social,
+    this.onChangeRole,
   });
   final Future<void> Function(String, Map<String, dynamic>) onSignedIn;
   final String? initialServer;
@@ -25,6 +26,9 @@ class SignInScreen extends StatefulWidget {
   final AccountRole registrationRole;
   final ApiClient? api;
   final SocialSignIn? social;
+
+  /// Shown as "Change" beside the chosen role when creating an account.
+  final VoidCallback? onChangeRole;
   @override
   State<SignInScreen> createState() => _SignInScreenState();
 }
@@ -119,6 +123,8 @@ class _SignInScreenState extends State<SignInScreen> {
           if (_register) 'role': widget.registrationRole.name,
         },
       );
+      // A brand-new account goes on to "Add your medicines".
+      if (_register && result is Map) result['new_account'] = true;
       await _accept(result);
     } on ApiFailure catch (error) {
       if (mounted) {
@@ -206,15 +212,49 @@ class _SignInScreenState extends State<SignInScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
                 children: [
+                  if (_register && widget.onChangeRole != null) ...[
+                    _RoleChip(caregiver: _caregiver, onChange: widget.onChangeRole!),
+                    const SizedBox(height: 18),
+                  ],
+                  Text(
+                    _register
+                        ? 'Create your account'
+                        : (_caregiver ? 'Caregiver sign-in' : 'Welcome back'),
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
                   Text(
                     _register
                         ? (_caregiver
-                              ? 'Create caregiver account'
-                              : 'Create your account')
-                        : (_caregiver ? 'Caregiver sign-in' : 'Welcome back'),
-                    style: Theme.of(context).textTheme.headlineSmall,
+                              ? 'Use your email. Next, you’ll connect to the person you look after.'
+                              : 'One tap with an account you already have, or use your email.')
+                        : 'Sign in to see your medicines and updates.',
+                    style: const TextStyle(color: Color(0xFF64748B)),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
+                  if (!_caregiver) ...[
+                    SocialSignInButtons(
+                      available: _providers,
+                      busy: _busy,
+                      loading: _loadingProviders,
+                      onSelected: _socialSubmit,
+                    ),
+                    const SizedBox(height: 12),
+                    const Row(
+                      children: [
+                        Expanded(child: Divider()),
+                        Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 14),
+                          child: Text(
+                            'or use email',
+                            style: TextStyle(color: Color(0xFF64748B)),
+                          ),
+                        ),
+                        Expanded(child: Divider()),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   if (_register) ...[
                     TextFormField(
                       key: const ValueKey('auth-name'),
@@ -339,27 +379,12 @@ class _SignInScreenState extends State<SignInScreen> {
                           )
                         : Text(_register ? 'Create account' : 'Sign in'),
                   ),
-                  if (!_caregiver) ...[
-                    const SizedBox(height: 12),
-                    const Row(
-                      children: [
-                        Expanded(child: Divider()),
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 14),
-                          child: Text(
-                            'or continue with',
-                            style: TextStyle(color: Color(0xFF64748B)),
-                          ),
-                        ),
-                        Expanded(child: Divider()),
-                      ],
-                    ),
+                  if (_register) ...[
                     const SizedBox(height: 10),
-                    SocialSignInButtons(
-                      available: _providers,
-                      busy: _busy,
-                      loading: _loadingProviders,
-                      onSelected: _socialSubmit,
+                    const Text(
+                      'By continuing you agree to the CareLink privacy policy.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
                     ),
                   ],
                   if (widget.allowRegistration) ...[
@@ -387,6 +412,53 @@ class _SignInScreenState extends State<SignInScreen> {
           ),
         ),
       ),
+    ),
+  );
+}
+
+class _RoleChip extends StatelessWidget {
+  const _RoleChip({required this.caregiver, required this.onChange});
+  final bool caregiver;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+    decoration: BoxDecoration(
+      color: const Color(0xFFE3F1EF),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Row(
+      children: [
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white,
+            border: Border.all(color: const Color(0xFF115E59), width: 2),
+          ),
+          child: Icon(
+            caregiver ? Icons.volunteer_activism_rounded : Icons.medication_rounded,
+            size: 19,
+            color: const Color(0xFF115E59),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('You chose', style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+              Text(
+                caregiver ? 'I look after someone' : 'I take medicines',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+        ),
+        TextButton(onPressed: onChange, child: const Text('Change')),
+      ],
     ),
   );
 }

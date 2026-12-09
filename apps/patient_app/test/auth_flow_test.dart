@@ -3,7 +3,8 @@ import 'package:carelink_patient/connected/connected_app.dart';
 import 'package:carelink_patient/connected/config/app_config.dart';
 import 'package:carelink_patient/connected/data/api_client.dart';
 import 'package:carelink_patient/connected/screens/caregiver_home_screen.dart';
-import 'package:carelink_patient/connected/screens/guest_home_screen.dart';
+import 'package:carelink_patient/connected/screens/intro_screen.dart';
+import 'package:carelink_patient/connected/screens/welcome_screen.dart';
 import 'package:carelink_patient/connected/screens/sign_in_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -71,17 +72,54 @@ Future<void> fillRegistration(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('signed-out app opens as guest without a sign-in form', (
+  testWidgets('the first open plays the intro, then asks who is using CareLink', (
     tester,
   ) async {
     FlutterSecureStorage.setMockInitialValues({});
     await tester.pumpWidget(const ConnectedCareLinkApp());
     await tester.pumpAndSettle();
-    expect(find.byType(GuestHomeScreen), findsOneWidget);
+    expect(find.byType(IntroScreen), findsOneWidget);
+    expect(find.text('Scan your prescription'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('intro-skip')));
+    await tester.pumpAndSettle();
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(find.text('Who is using CareLink?'), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
     expect(find.textContaining('FYP demonstration'), findsNothing);
-    expect(find.text('Server connection'), findsNothing);
+    expect(await const FlutterSecureStorage().read(key: 'carelink_intro_seen'), '1');
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('after the intro has been seen the app opens on the role choice', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'carelink_intro_seen': '1'});
+    await tester.pumpWidget(const ConnectedCareLinkApp());
+    await tester.pumpAndSettle();
+    expect(find.byType(IntroScreen), findsNothing);
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    // It can be watched again.
+    await press(tester, find.text('Watch the intro again'));
+    expect(find.byType(IntroScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    FlutterSecureStorage.setMockInitialValues({});
+  });
+
+  testWidgets('the intro walks through three slides to Get started', (tester) async {
+    var done = 0;
+    await tester.pumpWidget(MaterialApp(home: IntroScreen(onDone: () => done++)));
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 3'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('intro-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('Never miss a dose'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('intro-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('Your family stays in the loop'), findsOneWidget);
+    expect(find.text('Get started'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('intro-next')));
+    await tester.pumpAndSettle();
+    expect(done, 1);
   });
 
   testWidgets('a saved caregiver session opens the caregiver home', (
@@ -99,83 +137,74 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  for (final destination in ['Today', 'History', 'Profile']) {
-    testWidgets('guest $destination action asks for an account', (
-      tester,
-    ) async {
-      bool? choice;
+  for (final (key, role, label) in [
+    ('role-patient', AccountRole.patient, 'Continue as patient'),
+    ('role-caregiver', AccountRole.caregiver, 'Continue as caregiver'),
+  ]) {
+    testWidgets('choosing ${role.name} continues to sign-up for that role', (tester) async {
+      AccountRole? chosen;
       await tester.pumpWidget(
         MaterialApp(
-          home: GuestHomeScreen(
-            onAuthenticate: (register, role) async {
-              choice = register;
-              expect(role, AccountRole.patient);
-            },
+          home: WelcomeScreen(
+            onContinue: (value) => chosen = value,
+            onSignIn: () {},
+            onWatchIntro: () {},
           ),
         ),
       );
-      await tester.tap(find.text(destination));
+      final button = find.byKey(const ValueKey('role-continue'));
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      await tester.tap(find.byKey(ValueKey(key)));
       await tester.pumpAndSettle();
-      expect(find.text('Your care starts here'), findsOneWidget);
-      expect(choice, isNull);
-      await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
-      await tester.pumpAndSettle();
-      expect(choice, isTrue);
+      expect(find.text(label), findsOneWidget);
+      await press(tester, button);
+      expect(chosen, role);
     });
   }
 
-  testWidgets('caregiver entry can be dismissed or start caregiver sign-in', (
+  testWidgets('the role choice and intro fit a small phone with large text', (
     tester,
   ) async {
-    final choices = <(bool, AccountRole)>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: GuestHomeScreen(
-          onAuthenticate: (register, role) async {
-            choices.add((register, role));
-          },
-        ),
-      ),
-    );
-    await tester.tap(find.text('I’m a caregiver'));
-    await tester.pumpAndSettle();
-    expect(find.text('Caregiver access'), findsOneWidget);
-    await tester.tap(find.text('Maybe later'));
-    await tester.pumpAndSettle();
-    expect(choices, isEmpty);
-    await tester.tap(find.text('I’m a caregiver'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Sign in'));
-    await tester.pumpAndSettle();
-    expect(choices, [(false, AccountRole.caregiver)]);
-  });
-
-  testWidgets('guest layout and sign-in prompt fit a small phone', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 700);
-    final details = <FlutterErrorDetails>[];
-    final handler = FlutterError.onError;
-    FlutterError.onError = (error) {
-      details.add(error);
-      handler?.call(error);
-    };
-    addTearDown(() => FlutterError.onError = handler);
+    tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      MaterialApp(home: GuestHomeScreen(onAuthenticate: (_, _) async {})),
+    Widget scaled(Widget child) => MaterialApp(
+      builder: (context, page) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)),
+        child: page!,
+      ),
+      home: child,
     );
-    expect(find.text('Get started').hitTestable(), findsOneWidget);
-    expect(find.text('I’m a caregiver').hitTestable(), findsOneWidget);
-    await tester.tap(find.text('History'));
+    await tester.pumpWidget(scaled(WelcomeScreen(onContinue: (_) {}, onSignIn: () {}, onWatchIntro: () {})));
     await tester.pumpAndSettle();
-    expect(
-      tester.takeException(),
-      isNull,
-      reason: details.map((e) => e.toString()).join('\n'),
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(scaled(IntroScreen(onDone: () {})));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(const ValueKey('intro-next')));
+      await tester.pumpAndSettle();
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sign-up shows the chosen role with a way to change it', (tester) async {
+    var changed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SignInScreen(
+          initialRegister: true,
+          registrationRole: AccountRole.caregiver,
+          api: AuthApi(),
+          onChangeRole: () => changed++,
+          onSignedIn: (_, _) async {},
+        ),
+      ),
     );
+    await tester.pumpAndSettle();
+    expect(find.text('I look after someone'), findsOneWidget);
+    await tester.tap(find.text('Change'));
+    expect(changed, 1);
   });
 
   testWidgets(

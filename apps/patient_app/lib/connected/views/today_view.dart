@@ -35,6 +35,7 @@ class TodayView extends StatelessWidget {
     this.readings = const [],
     this.steps,
     this.caregivers = const [],
+    this.requests = const [],
     this.riskLine,
     this.updated,
     this.pending = 0,
@@ -45,6 +46,9 @@ class TodayView extends StatelessWidget {
   });
 
   final String name;
+
+  /// Names of caregivers waiting for approval; tapping opens the care team.
+  final List<String> requests;
 
   /// Today's doses, and every downloaded dose (for "needs attention" and this week).
   final List<Map<String, dynamic>> doses, allDoses;
@@ -158,6 +162,49 @@ class TodayView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
+        if (requests.isNotEmpty) ...[
+          Material(
+            key: const ValueKey('care-request'),
+            color: const Color(0xFFFFF4DF),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: Color(0xFFF2C46B)),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: onCare,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                child: Row(
+                  children: [
+                    const Icon(Icons.person_add_alt_1_rounded, color: Color(0xFFB45309)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            requests.length == 1
+                                ? '${requests.first} wants to see your updates'
+                                : '${requests.length} people want to see your updates',
+                            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            'Nothing is shared until you approve.',
+                            style: text.bodySmall?.copyWith(color: const Color(0xFF7A3E06)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text('Review', style: text.labelLarge?.copyWith(color: const Color(0xFFB45309), fontWeight: FontWeight.w700)),
+                    const Icon(Icons.chevron_right_rounded, color: Color(0xFFB45309)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
         if (doses.isEmpty)
           _EmptyToday(
             loading: loading,

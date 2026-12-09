@@ -129,26 +129,27 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Pending requests (1)'), findsOneWidget);
-    expect(find.text('Connected patients (0)'), findsOneWidget);
+    expect(find.text('People you look after (0)'), findsOneWidget);
     expect(find.text('Waiting for patient approval'), findsOneWidget);
     await tester.tap(find.text('Amina'));
     await tester.pumpAndSettle();
     expect(api.doseReads, 0);
 
     api.state = 'active';
-    await tester.tap(find.byTooltip('Refresh connections'));
+    // Pull down to refresh.
+    await tester.fling(find.byType(ListView).first, const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
-    expect(find.text('Connected patients (1)'), findsOneWidget);
+    expect(find.text('People you look after (1)'), findsOneWidget);
     expect(find.text('Pending requests (0)'), findsOneWidget);
     await tester.tap(find.text('Amina'));
     await tester.pumpAndSettle();
     expect(find.text('Medicine UI'), findsOneWidget);
-    expect(find.text('Reported taken'), findsOneWidget);
+    expect(find.text('Taken'), findsOneWidget);
     expect(find.text('Record dose'), findsNothing);
     expect(find.text('Correct report'), findsNothing);
 
     api.state = 'removed';
-    await tester.tap(find.byTooltip('Refresh patient updates'));
+    await tester.fling(find.byType(ListView).last, const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
     expect(api.doseReads, 2);
     expect(find.text('Medicine UI'), findsNothing);
@@ -174,6 +175,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Your profile'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Your profile'));
     await tester.pumpAndSettle();
     expect(find.text('Dr. Mariam Khan'), findsOneWidget);
@@ -185,6 +188,8 @@ void main() {
     expect(api.clinicName, 'City Medical Clinic');
 
     await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Your profile'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Your profile'));
     await tester.pumpAndSettle();

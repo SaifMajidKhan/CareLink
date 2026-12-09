@@ -15,7 +15,7 @@ import 'delete_account_screen.dart';
 import 'patient_request_screen.dart';
 import 'privacy_policy_screen.dart';
 
-enum _CaregiverMenu { privacy, deleteAccount }
+enum _CaregiverMenu { profile, privacy, signOut, deleteAccount }
 
 class CaregiverHomeScreen extends StatefulWidget {
   const CaregiverHomeScreen({
@@ -182,11 +182,19 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   }
 
   Future<void> _openPatient(String id, String name) async {
+    // The connection id lets the caregiver read and write care notes.
+    final link = _connections.where(
+      (row) => row['state'] == 'active' && PatientCode.fromInput('${row['patient'] ?? ''}') == id,
+    );
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            CaregiverPatientScreen(api: widget.api, patientId: id, name: name),
+        builder: (_) => CaregiverPatientScreen(
+          api: widget.api,
+          patientId: id,
+          name: name,
+          connectionId: link.isEmpty ? null : '${link.first['id']}',
+        ),
       ),
     );
     if (mounted) await _load();
@@ -263,6 +271,10 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
 
   Future<void> _menu(_CaregiverMenu choice) async {
     switch (choice) {
+      case _CaregiverMenu.profile:
+        _openProfile();
+      case _CaregiverMenu.signOut:
+        await _signOut();
       case _CaregiverMenu.privacy:
         await Navigator.push<void>(
           context,
@@ -278,17 +290,49 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
     final status = row['state'];
     final id = PatientCode.fromInput((row['patient'] as String?) ?? '');
     final canOpen = status == 'active' && id != null && !_signingOut;
-    return CareActionRow(
-      compact: true,
-      icon: status == 'pending' ? Icons.hourglass_empty : Icons.person_outline,
-      title: name,
-      subtitle: switch (status) {
-        'active' => canOpen ? 'Connected · View updates' : 'Connected',
-        'pending' => 'Waiting for patient approval',
-        'declined' => 'Request declined',
-        _ => 'Connection ended',
-      },
+    final active = status == 'active';
+    final text = Theme.of(context).textTheme;
+    return InkWell(
       onTap: canOpen ? () => _openPatient(id, name) : null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFFE2E8F0),
+                border: Border.all(color: active ? AppTheme.tealDark : const Color(0xFFD97706), width: 2),
+              ),
+              child: Icon(
+                status == 'pending' ? Icons.hourglass_empty_rounded : Icons.person_rounded,
+                color: const Color(0xFF64748B),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    switch (status) {
+                      'active' => canOpen ? 'Connected · see today’s doses' : 'Connected',
+                      'pending' => 'Waiting for patient approval',
+                      'declined' => 'Request declined',
+                      _ => 'Connection ended',
+                    },
+                    style: text.bodySmall?.copyWith(color: AppTheme.muted),
+                  ),
+                ],
+              ),
+            ),
+            if (canOpen) const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+          ],
+        ),
+      ),
     );
   }
 
@@ -337,24 +381,30 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
         .toList();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Caregiver'),
+        title: const Text('People I care for'),
         actions: [
-          IconButton(
-            tooltip: 'Refresh connections',
-            onPressed: _loading || _signingOut ? null : _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          IconButton(
-            tooltip: 'Sign out',
-            onPressed: _signingOut ? null : _signOut,
-            icon: const Icon(Icons.logout_rounded),
-          ),
           PopupMenuButton<_CaregiverMenu>(
             key: const ValueKey('caregiver-menu'),
             tooltip: 'More',
             enabled: !_signingOut,
             onSelected: _menu,
             itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: _CaregiverMenu.profile,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.badge_outlined),
+                  title: Text('My profile'),
+                ),
+              ),
+              PopupMenuItem(
+                value: _CaregiverMenu.signOut,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.logout_rounded),
+                  title: Text('Sign out'),
+                ),
+              ),
               PopupMenuItem(
                 value: _CaregiverMenu.privacy,
                 child: ListTile(
@@ -382,29 +432,15 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
           children: [
+            Text(
+              'Hello, ${_name.trim().split(' ').first}${connected.isEmpty ? '' : ' · you look after ${connected.length} ${connected.length == 1 ? 'person' : 'people'}'}',
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: AppTheme.muted),
+            ),
+            const SizedBox(height: 12),
             if (_alerts.isNotEmpty) ...[
               _alertsCard(),
               const SizedBox(height: 12),
             ],
-            CareCard(
-              padding: EdgeInsets.zero,
-              child: CareActionRow(
-                compact: true,
-                icon: Icons.badge_outlined,
-                title: 'Your profile',
-                subtitle: _name,
-                onTap: _signingOut ? null : _openProfile,
-              ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _signingOut || _error?.status == 401
-                  ? null
-                  : _addPatient,
-              icon: const Icon(Icons.person_add_alt_1_outlined),
-              label: const Text('Add a patient'),
-            ),
-            const SizedBox(height: 8),
             if (_loading) const LinearProgressIndicator(),
             if (_error != null) ...[
               Semantics(
@@ -425,7 +461,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
               ),
             ] else if (!_loading || _connections.isNotEmpty) ...[
               _patientGroup(
-                title: 'Connected patients',
+                title: 'People you look after',
                 rows: connected,
                 emptyIcon: Icons.people_outline,
                 emptyTitle: 'No connected patients yet',
@@ -444,6 +480,29 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                   children: past.map(_patient).toList(),
                 ),
             ],
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _signingOut || _error?.status == 401 ? null : _addPatient,
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+              label: const Text('Add a patient'),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Scan their QR code or enter their Patient ID. You only see what each person approves, and they can remove you at any time.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
+            ),
+            const SizedBox(height: 16),
+            CareCard(
+              padding: EdgeInsets.zero,
+              child: CareActionRow(
+                compact: true,
+                icon: Icons.badge_outlined,
+                title: 'Your profile',
+                subtitle: _name,
+                onTap: _signingOut ? null : _openProfile,
+              ),
+            ),
           ],
         ),
       ),
