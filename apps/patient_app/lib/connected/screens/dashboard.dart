@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 
@@ -9,6 +10,7 @@ import '../data/reminders.dart';
 import 'report_form.dart';
 import 'schedule_form.dart';
 import 'prescription_scan_screen.dart';
+import 'reading_form.dart';
 import 'readings_screen.dart';
 import 'reports_screen.dart';
 import 'activity_screen.dart';
@@ -22,7 +24,8 @@ import 'delete_account_screen.dart';
 import '../views/today_view.dart';
 import '../views/history_view.dart';
 import '../views/profile_view.dart';
-import '../widgets/carelink_brand.dart';
+import '../views/health_view.dart';
+import '../widgets/risk_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/connected_dose_card.dart';
 import '../../core/theme/app_theme.dart';
@@ -54,6 +57,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   int _tab = 0, _pendingCount = 0;
   late Map<String, dynamic> _profileData;
   bool _busy = false, _remindersEnabled = false;
+
+  /// Shown on Today and Health; loaded in the background.
+  List<Map<String, dynamic>> _readings = [];
+  List<String> _caregivers = [];
+  int? _steps;
+  DateTime? _extrasAt;
 
   /// The 30-day sign-in has expired: Today shows a "Sign in again" banner.
   bool _signInExpired = false;
@@ -205,6 +214,102 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       _refreshAgain = false;
       await _refresh();
     }
+    final extras = _extrasAt;
+    if (extras == null || DateTime.now().difference(extras) > const Duration(minutes: 5)) {
+      unawaited(_loadExtras());
+    }
+  }
+
+  /// Readings, caregivers and today's steps for the Today and Health tabs.
+  /// Each part is optional: a failure just leaves that part empty.
+  Future<void> _loadExtras() async {
+    _extrasAt = DateTime.now();
+    try {
+      final data = await store.api.call('GET', '/patients/${store.userId}/readings');
+      await store.cache('readings', data);
+    } catch (_) {
+      // Use the copy saved on this phone.
+    }
+    try {
+      final cached = await store.cached('readings');
+      final rows = (cached?['data'] as List? ?? const [])
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+      if (mounted) setState(() => _readings = rows);
+    } catch (_) {
+      // Readings stay as they were.
+    }
+    try {
+      final rows = await store.api.call('GET', '/connections');
+      if (rows is List && mounted) {
+        setState(
+          () => _caregivers = [
+            for (final row in rows.whereType<Map>())
+              if (row['state'] == 'active' && row['patient'] == store.userId)
+                '${row['caregiver_name']}',
+          ],
+        );
+      }
+    } catch (_) {
+      // The care team card shows "Add a caregiver".
+    }
+    if (!Platform.isAndroid) return;
+    try {
+      final source = HealthConnectSource();
+      if (await source.isConnected()) {
+        final now = DateTime.now();
+        final steps = await source.steps(DateTime(now.year, now.month, now.day), now);
+        if (mounted) setState(() => _steps = steps);
+      }
+    } catch (_) {
+      // Steps show "Tap to connect".
+    }
+  }
+
+  /// One tap on "I took it": records the dose as taken now, without a form.
+  /// A dose that already has a report opens its details instead.
+  Future<void> _quickTake(Map<String, dynamic> dose) async {
+    if (dose['report'] != null || dose['pending'] == true) {
+      await _doseDetails(dose);
+      return;
+    }
+    try {
+      final now = DateTime.now().toUtc().toIso8601String();
+      await store.queue(dose['key'], {
+        'request_id': requestId(),
+        'schedule_id': dose['schedule_id'],
+        'day': dose['day'],
+        'time': dose['time'],
+        'outcome': 'taken',
+        'taken_at': now,
+        'recorded_at': now,
+        'approximate': false,
+        'expected_version': 0,
+        'reason': '',
+      });
+      try {
+        await reminders.cancel(dose['key']);
+      } catch (_) {
+        // The report is saved even if the notification could not be removed.
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('${dose['name'] ?? 'Dose'} recorded as taken')));
+      }
+    } catch (error) {
+      if (mounted) setState(() => _message = error.toString());
+    }
+    if (mounted) await _refresh();
+  }
+
+  Future<void> _addReading(String kind) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => ReadingForm(api: store.api, initialKind: kind)),
+    );
+    if (mounted) await _loadExtras();
   }
 
   Future<void> _record(Map<String, dynamic> dose, [String? initial]) async {
@@ -458,13 +563,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         ),
       ),
     );
+    if (mounted) await _loadExtras();
   }
 
-  Future<void> _readings() async {
+  Future<void> _openReadings() async {
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => ReadingsScreen(store: store)),
     );
+    if (mounted) await _loadExtras();
   }
 
   Future<void> _reports() async {
@@ -588,13 +695,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     }
   }
 
-  Widget _card(Map<String, dynamic> dose) => ConnectedDoseCard(
-    dose: dose,
-    onRecord: () => _record(dose),
-    onConflict: () => _conflict(dose),
-    onSnooze: _remindersEnabled ? () => _snooze(dose) : null,
-  );
-
   @override
   Widget build(BuildContext context) {
     final day = dayKey(_tab == 1 ? _historyDate : DateTime.now());
@@ -615,14 +715,20 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         onCalendar: _pickHistoryDate,
         onDate: (date) => setState(() => _historyDate = date),
       ),
-      2 => ProfileView(
+      2 => HealthView(
+        readings: _readings,
+        steps: _steps,
+        onBloodPressure: () => _addReading('blood_pressure'),
+        onSugar: () => _addReading('glucose'),
+        onActivity: _activity,
+        onReadings: _openReadings,
+        onReports: _reports,
+      ),
+      3 => ProfileView(
         user: _profileData,
         onEdit: _editProfile,
         onIdentity: _identity,
         onCare: _care,
-        onReadings: _readings,
-        onReports: _reports,
-        onActivity: _activity,
         onManage: _manageSchedules,
         onSettings: _settings,
       ),
@@ -631,8 +737,25 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         onRetry: _refresh,
         name: '${_profileData['name']}',
         doses: visible,
-        doseBuilder: _card,
+        allDoses: _doses,
         onDoseDetails: _doseDetails,
+        onTake: _quickTake,
+        onSkip: (dose) => _record(dose, 'skipped'),
+        onSnooze: _remindersEnabled ? _snooze : null,
+        onRecord: (dose) => _record(dose),
+        onConflict: _conflict,
+        onProfile: () => setState(() => _tab = 3),
+        onBloodPressure: () => _addReading('blood_pressure'),
+        onSugar: () => _addReading('glucose'),
+        onSteps: _activity,
+        onHealth: () => setState(() => _tab = 2),
+        onReports: _reports,
+        onCare: _care,
+        onIdentity: _identity,
+        readings: _readings,
+        steps: _steps,
+        caregivers: _caregivers,
+        riskLine: RiskLine(api: store.api, patientId: store.userId, onTap: _reports),
         updated: _updated,
         pending: _pendingCount,
         busy: _busy,
@@ -641,26 +764,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       ),
     };
     return Scaffold(
-      appBar: AppBar(
-        title: const CareLinkBrand(compact: true),
-        toolbarHeight: 56,
-        actions: [
-          Container(
-            margin: const EdgeInsets.fromLTRB(0, 4, 12, 4),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(color: AppTheme.border),
-            ),
-            child: IconButton(
-              tooltip: 'Refresh updates',
-              onPressed: _busy ? null : _refresh,
-              icon: const Icon(Icons.sync_rounded, color: AppTheme.teal),
-            ),
-          ),
-        ],
-      ),
-      body: Column(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
         children: [
           if (_busy) const LinearProgressIndicator(minHeight: 2),
           if (_signInExpired)
@@ -705,48 +811,40 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             ),
           ),
         ],
+        ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: AppTheme.border),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x080F172A),
-                blurRadius: 20,
-                offset: Offset(0, 6),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: NavigationBar(
-              height: MediaQuery.textScalerOf(context).scale(14) > 19 ? 92 : 68,
-              selectedIndex: _tab,
-              onDestinationSelected: (index) => setState(() => _tab = index),
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home_rounded),
-                  label: 'Today',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.history_outlined),
-                  selectedIcon: Icon(Icons.history_rounded),
-                  label: 'History',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.person_outline_rounded),
-                  selectedIcon: Icon(Icons.person_rounded),
-                  label: 'Profile',
-                ),
-              ],
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: AppTheme.border)),
+        ),
+        child: NavigationBar(
+          height: MediaQuery.textScalerOf(context).scale(14) > 19 ? 88 : 68,
+          backgroundColor: Colors.white,
+          selectedIndex: _tab,
+          onDestinationSelected: (index) => setState(() => _tab = index),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home_rounded),
+              label: 'Today',
             ),
-          ),
+            NavigationDestination(
+              icon: Icon(Icons.history_outlined),
+              selectedIcon: Icon(Icons.history_rounded),
+              label: 'History',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.monitor_heart_outlined),
+              selectedIcon: Icon(Icons.monitor_heart_rounded),
+              label: 'Health',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline_rounded),
+              selectedIcon: Icon(Icons.person_rounded),
+              label: 'Profile',
+            ),
+          ],
         ),
       ),
     );

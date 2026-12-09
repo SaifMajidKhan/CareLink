@@ -1,5 +1,7 @@
 import 'package:carelink_patient/connected/screens/dashboard.dart';
 import 'package:carelink_patient/connected/screens/care_identity_screen.dart';
+import 'package:carelink_patient/connected/screens/reading_form.dart';
+import 'package:carelink_patient/connected/widgets/bp_monitor_guide.dart';
 import 'package:carelink_patient/connected/widgets/connected_dose_card.dart';
 import 'package:carelink_patient/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -93,15 +95,61 @@ void main() {
           ).toIso8601String(),
       ];
     await launch(tester, UiStore(api));
-    expect(find.text('Due medicine').hitTestable(), findsOneWidget);
-    expect(find.text('Record dose').hitTestable(), findsOneWidget);
-    expect(find.text('All doses (3)').hitTestable(), findsOneWidget);
-    expect(find.text('Morning medicine'), findsNothing);
-    await tester.tap(find.text('All doses (3)'));
-    await tester.pumpAndSettle();
+    final card = find.byKey(const ValueKey('next-dose-card'));
+    expect(card.hitTestable(), findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('Due medicine')),
+      findsOneWidget,
+    );
+    expect(find.text('I took it').hitTestable(), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('scan-prescription')).hitTestable(),
+      findsOneWidget,
+    );
+    // Recorded doses stay in the list, and tapping one opens its details.
     await uiPress(tester, find.text('Morning medicine'));
     expect(find.text('Dose details'), findsOneWidget);
     expect(find.text('Correct report').hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('I took it records the due dose in one tap', (tester) async {
+    final now = DateTime.now();
+    final midnight = DateTime(now.year, now.month, now.day);
+    final api = UiApi()
+      ..doses = [
+        uiDose()
+          ..['name'] = 'Due medicine'
+          ..['key'] = 'due'
+          ..['scheduled_at'] = midnight.toIso8601String(),
+      ];
+    final store = UiStore(api);
+    await launch(tester, store);
+    await tester.tap(find.byKey(const ValueKey('take-next')));
+    await tester.pumpAndSettle();
+    expect(store.queued.single['key'], 'due');
+    expect(store.queued.single['body']['outcome'], 'taken');
+    expect(store.queued.single['body']['expected_version'], 0);
+    expect(find.text('Due medicine recorded as taken'), findsOneWidget);
+    expect(find.text('All done for today'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Health tab opens the sugar form directly', (tester) async {
+    await launch(tester, UiStore(UiApi()));
+    await tester.tap(find.text('Health'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('health-bp')), findsOneWidget);
+    await tester.tap(
+      find.ancestor(
+        of: find.text('Sugar'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ReadingForm), findsOneWidget);
+    expect(find.text('Blood glucose'), findsOneWidget);
+    expect(find.byType(BpMonitorGuide), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -130,7 +178,7 @@ void main() {
     },
   );
 
-  for (final tab in ['Today', 'History', 'Profile']) {
+  for (final tab in ['Today', 'History', 'Health', 'Profile']) {
     testWidgets('$tab fits a small phone with larger text', (tester) async {
       tester.view.physicalSize = const Size(320, 740);
       tester.view.devicePixelRatio = 1;

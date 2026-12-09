@@ -5,6 +5,7 @@ import '../data/api_client.dart';
 import '../utils/care_format.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/connected_dose_card.dart';
+import '../widgets/risk_card.dart';
 
 /// Approved caregiver view. Shared records are fetched online and not cached.
 class CaregiverPatientScreen extends StatefulWidget {
@@ -98,6 +99,13 @@ class _CaregiverPatientScreenState extends State<CaregiverPatientScreen>
         Text(widget.name, style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 4),
         Text('Medicines · ${CareFormat.longDate(DateTime.now())}'),
+        const SizedBox(height: 14),
+        RiskCard(
+          key: ValueKey('risk-$_loadNumber'),
+          api: widget.api,
+          patientId: widget.patientId,
+          patientName: widget.name.trim().split(' ').first,
+        ),
         const SizedBox(height: 14),
         if (_loading)
           const LinearProgressIndicator()

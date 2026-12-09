@@ -73,6 +73,25 @@ class CareFormat {
     return words.take(2).map((w) => w.characters.first).join().toUpperCase();
   }
 
+  /// First name in normal case: "SALEEM AMAN" and "saleem" both give "Saleem".
+  static String firstName(String name) {
+    final first = name.trim().split(RegExp(r'\s+')).first;
+    if (first.isEmpty) return '';
+    final lower = first.toLowerCase();
+    return lower.characters.first.toUpperCase() + lower.characters.skip(1).string;
+  }
+
+  /// Whole numbers with thousands separators: 3477 gives "3,477".
+  static String count(num value) {
+    final digits = value.round().abs().toString();
+    final out = StringBuffer(value < 0 ? '-' : '');
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+      out.write(digits[i]);
+    }
+    return out.toString();
+  }
+
   static String number(dynamic value) {
     if (value is num && value == value.roundToDouble()) {
       return value.toInt().toString();

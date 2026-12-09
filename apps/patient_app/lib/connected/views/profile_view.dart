@@ -4,7 +4,10 @@ import '../../core/theme/app_theme.dart';
 import '../utils/care_format.dart';
 import '../widgets/care_action_row.dart';
 import '../widgets/care_card.dart';
+import 'today_view.dart' show ProfilePicture;
 
+/// The Profile tab: who you are, your medicines and care team, and settings.
+/// Health readings, steps and reports live on the Health tab.
 class ProfileView extends StatelessWidget {
   const ProfileView({
     super.key,
@@ -12,74 +15,46 @@ class ProfileView extends StatelessWidget {
     required this.onEdit,
     required this.onIdentity,
     required this.onCare,
-    required this.onReadings,
     required this.onManage,
     required this.onSettings,
-    this.onReports,
-    this.onActivity,
   });
 
   final Map<String, dynamic> user;
-  final VoidCallback onEdit,
-      onIdentity,
-      onCare,
-      onReadings,
-      onManage,
-      onSettings;
-  final VoidCallback? onReports, onActivity;
+  final VoidCallback onEdit, onIdentity, onCare, onManage, onSettings;
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     final name = '${user['name'] ?? 'CareLink member'}';
+    final condition = (user['condition'] as String?) ?? '';
     return ListView(
       key: const PageStorageKey('patient-profile'),
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
       children: [
         Semantics(
           header: true,
-          child: Text(
-            'Your profile',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
+          child: Text('Profile', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         CareCard(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  CircleAvatar(
-                    radius: 23,
-                    backgroundColor: AppTheme.tealSoft,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Padding(
-                        padding: const EdgeInsets.all(5),
-                        child: Text(
-                          CareFormat.initials(name),
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(color: AppTheme.tealDark),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
+                  const ProfilePicture(size: 60),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Text(name, style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
                         Text(
-                          name,
-                          style: Theme.of(context).textTheme.titleMedium,
+                          condition.isEmpty ? 'Add your conditions in Edit profile' : CareFormat.condition(condition),
+                          style: text.bodySmall?.copyWith(color: AppTheme.muted),
                         ),
-                        if ((user['condition'] as String?)?.isNotEmpty == true)
-                          Text(
-                            CareFormat.condition(user['condition']),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
                       ],
                     ),
                   ),
@@ -93,67 +68,69 @@ class ProfileView extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 16),
+        const _Group('MY CARE'),
         CareCard(
           padding: EdgeInsets.zero,
           child: Column(
             children: [
-              if (onReports != null) ...[
-                CareActionRow(
-                  compact: true,
-                  icon: Icons.insights_rounded,
-                  title: 'My reports',
-                  onTap: onReports!,
-                ),
-                const Divider(),
-              ],
-              if (onActivity != null) ...[
-                CareActionRow(
-                  compact: true,
-                  icon: Icons.directions_walk_rounded,
-                  title: 'Activity & vitals',
-                  onTap: onActivity!,
-                ),
-                const Divider(),
-              ],
-              CareActionRow(
-                compact: true,
-                icon: Icons.qr_code_2_rounded,
-                title: 'Your care ID',
-                onTap: onIdentity,
-              ),
-              const Divider(),
-              CareActionRow(
-                compact: true,
-                icon: Icons.people_outline_rounded,
-                title: 'My care team',
-                onTap: onCare,
-              ),
-              const Divider(),
-              CareActionRow(
-                compact: true,
-                icon: Icons.monitor_heart_outlined,
-                title: 'Health readings',
-                onTap: onReadings,
-              ),
-              const Divider(),
               CareActionRow(
                 compact: true,
                 icon: Icons.medication_outlined,
                 title: 'My medicines',
+                subtitle: 'Times, end dates, stop or delete',
                 onTap: onManage,
               ),
               const Divider(),
               CareActionRow(
                 compact: true,
-                icon: Icons.settings_outlined,
-                title: 'Settings',
-                onTap: onSettings,
+                icon: Icons.volunteer_activism_outlined,
+                title: 'My care team',
+                subtitle: 'Caregivers who can see your updates',
+                onTap: onCare,
+              ),
+              const Divider(),
+              CareActionRow(
+                compact: true,
+                icon: Icons.qr_code_2_rounded,
+                title: 'Your care ID',
+                subtitle: 'QR code and Patient ID to share',
+                onTap: onIdentity,
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        const _Group('APP'),
+        CareCard(
+          padding: EdgeInsets.zero,
+          child: CareActionRow(
+            compact: true,
+            icon: Icons.settings_outlined,
+            title: 'Settings',
+            subtitle: 'Reminders, privacy, sign out',
+            onTap: onSettings,
           ),
         ),
       ],
     );
   }
+}
+
+class _Group extends StatelessWidget {
+  const _Group(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+    child: Text(
+      label,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        color: AppTheme.muted,
+        fontWeight: FontWeight.w700,
+        letterSpacing: .6,
+      ),
+    ),
+  );
 }

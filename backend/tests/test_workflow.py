@@ -130,7 +130,8 @@ def test_readings_and_summary_do_not_infer_skips(tmp_path):
     assert [r['value'] for r in listed]==[120,130]
     summary=c.get(f'/patients/{pid}/summary?start={today}&end={today}',headers=p).json()
     assert summary['skipped']==0
-    assert summary['ml']['status']=='not_deployed'
+    # The risk model is experimental and needs 7 days of history first.
+    assert summary['ml']['status']=='experimental' and summary['ml']['estimate_status']=='not_enough_data'
 
 def test_admin_assignments_still_require_consent_and_have_no_health_access(tmp_path):
     c=setup(tmp_path);p,pid=register(c,'patient@example.test')

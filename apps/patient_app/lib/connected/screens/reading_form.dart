@@ -9,8 +9,11 @@ import '../widgets/care_notice.dart';
 import '../widgets/care_save_bar.dart';
 
 class ReadingForm extends StatefulWidget {
-  const ReadingForm({super.key, required this.api});
+  const ReadingForm({super.key, required this.api, this.initialKind = 'blood_pressure'});
   final ApiClient api;
+
+  /// 'blood_pressure' or 'glucose': which reading the form opens with.
+  final String initialKind;
   @override
   State<ReadingForm> createState() => _ReadingFormState();
 }
@@ -29,6 +32,10 @@ class _ReadingFormState extends State<ReadingForm> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialKind == 'glucose') {
+      _kind = 'glucose';
+      _unit = 'mg/dL';
+    }
     // The drawn monitor lights up the number being typed and shows it live.
     for (final entry in _focus.entries) {
       entry.value.addListener(() {

@@ -15,6 +15,7 @@ from .schemas import (Registration, Credentials, Profile, CaregiverProfileUpdate
                       DoseReport, Reading, RequestConnection, Decision, Note, AccountStatus, Assignment,
                       PrescriptionPhoto, ImportantFlag)
 from .privacy import render_html as privacy_html
+from . import risk as risk_model
 from .prescriptions import gemini_reader, read_prescription, ReaderUnavailable, ReaderFailed
 from .security import password_hash, verify_password, digest, RateLimit
 from .social_auth import register_social_routes
@@ -193,6 +194,38 @@ def create_app(url=None):
                 day += timedelta(days=1)
         return sorted(result, key=lambda d: datetime.fromisoformat(d['scheduled_at']))
 
+    def risk_for(s, patient_id, store=True):
+        """Today's adherence-risk estimate; saved once per day as a prediction record."""
+        zone = 'Asia/Karachi'
+        first = s.scalar(select(Record.body).where(Record.owner == patient_id, Record.kind == 'schedule').limit(1))
+        if first: zone = json.loads(first).get('timezone', zone)
+        today = datetime.now(ZoneInfo(zone)).date()
+        result = risk_model.estimate(build_doses(s, patient_id, today - timedelta(days=15), today), tz=zone)
+        if store and result['status'] == 'ok':
+            body = json.dumps({k: result[k] for k in ('for_day', 'score', 'level', 'flagged', 'features')}
+                              | {'model_sha256': result['model']['sha256'], 'computed_at': now()})
+            row = s.scalar(select(Record).where(Record.owner == patient_id, Record.kind == 'risk', Record.key == result['for_day']))
+            if row:
+                if json.loads(row.body)['score'] != result['score']:
+                    row.body = body; row.version += 1; row.created = now()
+            else:
+                s.add(Record(id=uid(), owner=patient_id, kind='risk', key=result['for_day'], body=body, created=now()))
+            try: s.commit()
+            except IntegrityError: s.rollback()
+        return result
+
+    @app.get('/patients/{patient_id}/risk')
+    def adherence_risk(patient_id: str, u=Depends(user), s=Depends(db)):
+        connection_access(s, u, patient_id)
+        return risk_for(s, patient_id)
+
+    @app.get('/patients/{patient_id}/risk/history')
+    def adherence_risk_history(patient_id: str, days: int = 30, u=Depends(user), s=Depends(db)):
+        connection_access(s, u, patient_id)
+        rows = s.scalars(select(Record).where(Record.owner == patient_id, Record.kind == 'risk')).all()
+        items = sorted((json.loads(r.body) for r in rows), key=lambda b: b['for_day'], reverse=True)
+        return [{k: b[k] for k in ('for_day', 'score', 'level', 'flagged')} for b in items[:max(1, min(days, 90))]]
+
     @app.get('/patients/{patient_id}/doses')
     def doses(patient_id: str, start: date, end: date, u=Depends(user), s=Depends(db)):
         connection_access(s, u, patient_id)
@@ -285,6 +318,14 @@ def create_app(url=None):
         for connection in rows:
             account = s.get(User, connection.patient)
             last = s.scalar(select(Audit.at).where(Audit.actor == connection.patient).order_by(Audit.at.desc()).limit(1))
+            estimate = risk_for(s, connection.patient)
+            if estimate['status'] == 'ok' and estimate['flagged']:
+                alerts.append({'key': f"risk|{connection.patient}|{estimate['for_day']}", 'patient_id': connection.patient,
+                               'patient_name': account.name, 'medicine': '', 'reason': 'high_risk',
+                               'scheduled_at': datetime.combine(date.fromisoformat(estimate['for_day']), datetime.min.time(),
+                                                                ZoneInfo('Asia/Karachi')).isoformat(),
+                               'score': estimate['score'], 'factors': [f['text'] for f in estimate['factors']],
+                               'patient_last_update': last})
             for dose in build_doses(s, connection.patient, today - timedelta(days=1), today):
                 if not dose['important']:
                     continue
@@ -454,7 +495,8 @@ def create_app(url=None):
         elapsed = [d for d in rows if datetime.fromisoformat(d['scheduled_at']) <= datetime.now(timezone.utc)]
         counts = {status: sum(d['status']==status for d in elapsed) for status in ('taken','skipped','not_confirmed')}
         return dict(counts, expected=len(elapsed), reporting_coverage=(counts['taken']+counts['skipped'])/len(elapsed) if elapsed else None,
-                    received_at=now(), ml={'status':'not_deployed','reason':'Synthetic experiment only; no clinical prediction'},
+                    received_at=now(), ml=(lambda e: {'status': 'experimental', 'level': e.get('level'), 'score': e.get('score'),
+                    'estimate_status': e['status'], 'note': risk_model.DISCLAIMER})(risk_for(s, patient_id, store=False)),
                     definition='Elapsed scheduled doses only. No response is not a skipped dose.')
 
     @app.get('/patients/{patient_id}/profile')

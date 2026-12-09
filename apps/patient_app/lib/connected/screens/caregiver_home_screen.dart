@@ -78,6 +78,9 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   }
 
   String _alertTitle(Map<String, dynamic> alert) {
+    if (alert['reason'] == 'high_risk') {
+      return '${alert['patient_name']} has a higher chance of missing a dose today';
+    }
     final when = CareFormat.stamp('${alert['scheduled_at']}');
     return alert['reason'] == 'skipped'
         ? '${alert['patient_name']} reported ${alert['medicine']} as skipped ($when)'
@@ -107,10 +110,15 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
         for (final alert in _alerts)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.star_rounded, color: Color(0xFFD97706)),
+            leading: Icon(
+              alert['reason'] == 'high_risk' ? Icons.insights_rounded : Icons.star_rounded,
+              color: const Color(0xFFD97706),
+            ),
             title: Text(_alertTitle(alert)),
             subtitle: Text(
-              alert['patient_last_update'] == null
+              alert['reason'] == 'high_risk'
+                  ? '${(alert['factors'] as List? ?? const []).join('. ')}. Experimental estimate.'
+                  : alert['patient_last_update'] == null
                   ? 'No uploads from their phone yet.'
                   : '${CareFormat.updated('${alert['patient_last_update']}').replaceFirst('Updated', 'Last update from their phone')}. They may have taken it offline.',
             ),
@@ -120,7 +128,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
             },
           ),
         Text(
-          'Important medicines chosen by the patient. Call or message them to check.',
+          'Important medicines chosen by the patient, and the experimental risk estimate. Call or message them to check.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 6),

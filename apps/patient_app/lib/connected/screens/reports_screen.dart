@@ -8,6 +8,7 @@ import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/report_charts.dart';
+import '../widgets/risk_card.dart';
 
 /// Adherence and reading trends for the last 7 or 30 days.
 ///
@@ -123,6 +124,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
           const SizedBox(height: 12),
           _Summary(report: report),
+          const SizedBox(height: 12),
+          RiskCard(api: widget.store.api, patientId: widget.store.userId),
           if (report.due > 0) ...[
             const CareSectionHeading('Day by day'),
             CareCard(
