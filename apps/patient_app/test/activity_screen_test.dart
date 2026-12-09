@@ -107,7 +107,9 @@ void main() {
     final source = FakeHealthSource()..stepsError = Exception('SecurityException: READ_STEPS not granted');
     await open(tester, source);
     expect(find.textContaining('not allowed to read steps'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Choose what to share'), 200);
+    await tester.scrollUntilVisible(find.text('Choose what to share'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Choose what to share'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Choose what to share'));
     await tester.pumpAndSettle();
     expect(source.connectCalls, 1);
@@ -126,12 +128,16 @@ void main() {
   testWidgets('shows the guide for the detected phone, and lets the patient switch', (tester) async {
     final source = FakeHealthSource(connected: false)..maker = 'Xiaomi Redmi';
     await open(tester, source);
-    await tester.scrollUntilVisible(find.text('Set up on your Xiaomi, Redmi or POCO phone'), 200);
+    await tester.scrollUntilVisible(find.text('Set up on your Xiaomi, Redmi or POCO phone'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Third-party data'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Using a different phone?'), 200);
+    await tester.scrollUntilVisible(find.text('Using a different phone?'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Using a different phone?'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Using a different phone?'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.widgetWithText(ChoiceChip, 'Samsung'), 200);
+    await tester.scrollUntilVisible(find.widgetWithText(ChoiceChip, 'Samsung'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Samsung'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'Samsung'));
     await tester.pumpAndSettle();
     expect(find.text('Set up on your Samsung phone'), findsOneWidget);

@@ -206,7 +206,12 @@ void main() {
     ]);
     // The regular medicine comes first and is the one opened.
     expect(find.byKey(const ValueKey('draft-2-name')), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Injections and one-time doses'), 200);
+    // Scroll to the injection card itself; the heading sits just above it.
+    await tester.scrollUntilVisible(
+      find.textContaining('2. Bestrix'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Injections and one-time doses'), findsOneWidget);
     expect(find.textContaining('2. Bestrix'), findsOneWidget);
     expect(find.text('Confirm medicines to add them'), findsOneWidget);

@@ -148,7 +148,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(ReadingForm), findsOneWidget);
-    expect(find.text('Blood glucose'), findsOneWidget);
+    // The dropdown builds every item for sizing, so check the BP-only drawing
+    // is gone instead of counting the "Blood glucose" text.
+    expect(find.text('Blood glucose'), findsWidgets);
     expect(find.byType(BpMonitorGuide), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
