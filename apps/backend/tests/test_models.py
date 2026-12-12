@@ -3,21 +3,25 @@ from sqlalchemy import create_engine, inspect
 from app.models import Base
 
 
-def test_all_core_tables_exist():
-    """Check that all six CareLink tables are registered."""
+EXPECTED_TABLES = {
+    "users",
+    "patient_caregivers",
+    "medications",
+    "medication_schedules",
+    "adherence_events",
+    "audit_logs",
+    "caregiver_alerts",
+    "auth_sessions",
+    "social_identities",
+}
 
-    expected_tables = {
-        "users",
-        "patient_caregivers",
-        "medications",
-        "medication_schedules",
-        "adherence_events",
-        "audit_logs",
-    }
+
+def test_all_core_tables_exist():
+    """Check that all nine CareLink tables are registered."""
 
     actual_tables = set(Base.metadata.tables.keys())
 
-    assert expected_tables.issubset(actual_tables)
+    assert EXPECTED_TABLES.issubset(actual_tables)
 
 
 def test_tables_can_be_created_in_test_database():
@@ -25,23 +29,16 @@ def test_tables_can_be_created_in_test_database():
 
     engine = create_engine("sqlite:///:memory:")
 
-    Base.metadata.create_all(bind=engine)
+    try:
+        Base.metadata.create_all(bind=engine)
 
-    inspector = inspect(engine)
-    actual_tables = set(inspector.get_table_names())
+        inspector = inspect(engine)
+        actual_tables = set(inspector.get_table_names())
 
-    expected_tables = {
-        "users",
-        "patient_caregivers",
-        "medications",
-        "medication_schedules",
-        "adherence_events",
-        "audit_logs",
-    }
+        assert EXPECTED_TABLES.issubset(actual_tables)
 
-    assert expected_tables.issubset(actual_tables)
-
-    engine.dispose()
+    finally:
+        engine.dispose()
 
 
 def test_users_table_has_required_columns():

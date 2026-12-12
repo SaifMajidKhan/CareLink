@@ -390,3 +390,98 @@ class CaregiverAlert(Base):
             name="uq_caregiver_alert_assessment",
         ),
     )
+
+class AuthSession(Base):
+    """Server-side authentication session."""
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+    )
+
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        index=True,
+    )
+
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "expires_at > created_at",
+            name="ck_auth_session_expiration",
+        ),
+        CheckConstraint(
+            "revoked_at IS NULL OR revoked_at >= created_at",
+            name="ck_auth_session_revocation",
+        ),
+    )
+
+
+class SocialIdentity(Base):
+    """Verified external identity associated with a user."""
+
+    __tablename__ = "social_identities"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    provider: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
+
+    provider_subject: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "provider_subject",
+            name="uq_social_identity_provider_subject",
+        ),
+        CheckConstraint(
+            "provider IN ('google', 'facebook')",
+            name="ck_social_identity_provider",
+        ),
+        CheckConstraint(
+            "length(trim(provider_subject)) > 0",
+            name="ck_social_identity_subject",
+        ),
+    )

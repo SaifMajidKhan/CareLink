@@ -52,14 +52,16 @@ def test_postgresql_schema_is_migrated(pg_engine):
     tables = set(inspect(pg_engine).get_table_names())
 
     expected = {
-        "users",
-        "patient_caregivers",
-        "medications",
-        "medication_schedules",
-        "adherence_events",
-        "audit_logs",
-        "caregiver_alerts",
-        "alembic_version",
+    "users",
+    "patient_caregivers",
+    "medications",
+    "medication_schedules",
+    "adherence_events",
+    "audit_logs",
+    "caregiver_alerts",
+    "auth_sessions",
+    "social_identities",
+    "alembic_version",
     }
 
     assert expected.issubset(tables)
@@ -69,7 +71,7 @@ def test_postgresql_schema_is_migrated(pg_engine):
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
 
-    assert revision == "5d7bfbe468d1"
+    assert revision == "24a9d9f1d043"
 
 
 @pytest.mark.postgresql

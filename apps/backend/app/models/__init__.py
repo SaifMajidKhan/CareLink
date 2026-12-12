@@ -3,11 +3,13 @@ from app.models.entities import (
     AdherenceEvent,
     AdherenceStatus,
     AuditLog,
+    AuthSession,
     CaregiverAlert,
     Medication,
     MedicationSchedule,
     PatientCaregiver,
     CaregiverRelationshipStatus,
+    SocialIdentity,
     User,
     UserRole,
 )
@@ -23,5 +25,7 @@ __all__ = [
     "AdherenceEvent",
     "AdherenceStatus",
     "AuditLog",
-    "CaregiverAlert"
+    "CaregiverAlert",
+    "AuthSession",
+    "SocialIdentity",
 ]
