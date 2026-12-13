@@ -2,7 +2,9 @@
 
 CareLink is our approved BSCS Final Year Project: a medication-reporting and care-coordination app for people managing hypertension or diabetes.
 
-**Progress updated: 8 December 2026.** The Flutter Android app includes medication schedules, dose reports, history, health readings, profiles and offline reporting. The same app now has a caregiver mode for scanning a patient’s QR code or entering their ID and requesting access. The patient decides whether to approve the request. Patients can photograph a prescription; the app reads it into editable drafts and adds only the medicines the patient confirms. A Reports screen shows 7- and 30-day dose and reading trends, and Activity & vitals reads steps, heart rate, blood pressure and glucose from the phone's health apps through Health Connect, with the patient's permission. The FastAPI backend is hosted on Render (US, Oregon) and stores records in Neon PostgreSQL (US East, Ohio). A separate model was trained on synthetic data, with its Colab notebook and results saved in this repository.
+**Progress updated: 13 December 2026.** Since 8 December: a first-launch privacy screen with a separate **Help improve CareLink** setting, 30-day account deletion with restore, a redesigned caregiver side with private patient labels, loading skeletons and heart pull-to-refresh on every page, stronger password rules, a prompt when someone signs in with the other role's account, and release signing under the permanent package name `com.salo.carelink`.
+
+The Flutter Android app includes medication schedules, dose reports, history, health readings, profiles and offline reporting. The same app now has a caregiver mode for scanning a patient’s QR code or entering their ID and requesting access. The patient decides whether to approve the request. Patients can photograph a prescription; the app reads it into editable drafts and adds only the medicines the patient confirms. A Reports screen shows 7- and 30-day dose and reading trends, and Activity & vitals reads steps, heart rate, blood pressure and glucose from the phone's health apps through Health Connect, with the patient's permission. The FastAPI backend is hosted on Render (US, Oregon) and stores records in Neon PostgreSQL (US East, Ohio). A separate model was trained on synthetic data, with its Colab notebook and results saved in this repository.
 
 The project is a working development prototype. Final device acceptance, complete social-login walkthroughs, production release preparation and useful real-world AI prediction remain open.
 
@@ -20,9 +22,11 @@ The project is a working development prototype. Final device acceptance, complet
 | Backend | FastAPI deployed on Render (Oregon) with Neon PostgreSQL (Ohio) |
 | Google login | Native SDK implemented; user confirmed that the device account picker opens; completed login and session restoration still need confirmation |
 | Facebook login | Native SDK, Android registration and backend verification configured; real-account walkthrough still pending |
-| AI/ML | Synthetic-data generation, training and validation completed for a baseline experiment; live personal prediction is not deployed |
+| AI/ML | Synthetic-data generation, training and validation completed for a baseline experiment; the app and caregiver alerts show an **experimental** daily risk estimate from this model, labelled as trained on simulated data |
 | Web portal | Separate team member's workstream; its completion is not claimed by this app/backend checkpoint |
-| Release | Debug APK available; no CareLink APK/AAB uploaded to Google Play Console |
+| Privacy and deletion | First-launch Agree/Decline screen, **Help improve CareLink** switch (Profile), consent history on the server, 30-day account deletion with restore, anonymous training records only with agreement |
+| Analytics backend | `saif-backend` linked as a separate Analytics API through the core API's sign-in; kit and guide prepared, deployment pending |
+| Release | Release signing with a private upload key; package `com.salo.carelink`; first Play Console upload pending |
 
 ## Android app: implemented features
 
@@ -35,6 +39,21 @@ The project is a working development prototype. Final device acceptance, complet
 - Patient ID and QR display on a dedicated care-ID page.
 - API address configured by the developer, outside the patient-facing account screen.
 - Native Google account selection and Facebook SDK integration. The backend checks provider credentials before creating a CareLink session.
+
+### Privacy choices and account deletion
+
+- After the intro, a **Your privacy** screen explains in four points how information is used, links to the full policy and asks **Agree and continue** or **Decline**. Declining explains why CareLink cannot work without agreement.
+- A separate **Help improve CareLink** switch (on unless turned off) lets the person allow anonymous records to train CareLink's predictions. It can be changed any time in **Profile → Help improve CareLink**; using the app never depends on it.
+- Each choice is saved on the server with its date and policy version. Changing the policy version shows the screen again.
+- **Delete my account** (patients: Profile; caregivers: My profile) switches the account off at once: signed out everywhere, and caregivers lose access. Signing in within **30 days** offers **Restore account**; after 30 days everything is permanently deleted.
+- Patients who agreed can keep an anonymous copy of their dose and reading history (no name, email, account ID, medicine names, notes or dates, and only with at least 14 days of history). A tick box on the delete screen removes everything instead.
+- The opening animation is shorter (1.6 seconds).
+
+### Caregiver side
+
+- Deep-green summary card, patient list with private labels (relation such as father or son, a note and a colour mark) kept only on the caregiver's phone.
+- Patient page with a dose ring, readings and chat-style care notes; **Delete my account** sits on **My profile**.
+- Signing in with a caregiver email after choosing **I take medicines** (or the reverse) shows a clear prompt instead of silently opening the other side.
 
 ### Medication schedules and reports
 
@@ -91,10 +110,11 @@ Android controls notification delivery; exact timing, reboot behaviour and backg
 
 ### Privacy policy
 
-- In the app: **Settings → Privacy policy** and on **Activity & vitals**.
+- In the app: on the first-launch privacy screen, **Profile → Privacy policy** and on **Activity & vitals**.
 - Online (use this URL in Play Console): https://carelink-app.blogspot.com/p/privacy.html
 - The API serves the same text at `/privacy` as a backup. The text lives in `backend/app/privacy.py`; the app copy (`lib/connected/models/privacy_policy.dart`) and the Blogger page must be updated together.
-- Still needed before a Play Store release: in-app account deletion, Gemini paid tier for real patient photos, the Data safety and Health apps declaration forms, and `PRIVACY_CONTACT_EMAIL` on the server.
+- Account deletion page for Play Console: https://carelink-app.blogspot.com/p/delete-account.html (copy-ready text in `Claude outputs/`, not committed).
+- Still needed before a Play Store release: Gemini paid tier for real patient photos, the Data safety and Health apps declaration forms, and `PRIVACY_CONTACT_EMAIL` on the server.
 
 ### Health readings and caregiver consent
 
@@ -132,6 +152,8 @@ See the [design record](Docs/design/colour-scheme.md), [earlier UI work](Docs/im
 - Prescription reading endpoint (`POST /prescriptions/extract`): two parallel vision-model readings, drug-list matching, rule-based dose times (including Urdu directions) and a 45-second limit. See [the backend README](backend/README.md#prescription-photo-reading).
 - Render deployment configuration and Neon integration, using pooled request connections and a direct connection for initial table creation.
 - `opentelemetry-api` is pinned to `1.45.3`. Version 1.46.0 breaks request handling in FastAPI 0.162, and Render installs fresh packages on every deploy.
+- Privacy choices (`GET`/`POST /me/consents`), 30-day deletion (`POST /me/delete`) and restore (`POST /me/restore`). Accounts past their 30 days are purged at start-up and every few hours. Three new tables: `consents`, `account_closures`, `research_records`.
+- `python -m app.research_export training.csv` exports anonymous training rows from people who agreed; export files are ignored by Git.
 - Repeatable Neon/API smoke test verified fictional account creation, persisted schedules/reports/readings, duplicate prevention, consent and revocation; temporary test records were cleaned up.
 
 | Hosted resource | Address |
@@ -171,7 +193,7 @@ Completed work:
 3. Identified **2,072 unknown outcomes** across all splits; unknown outcomes are excluded from the binary-model evaluation rather than treated as skips.
 4. Trained a logistic-regression baseline on **4,842 resolved examples** and evaluated it on **1,081 validation examples**.
 5. Ran the training in Google Colab and saved the notebook, validation report and model parameters as evidence.
-6. Added a separate backend research-example endpoint; it does not produce patient-specific predictions.
+6. Added a separate backend research-example endpoint, and later an experimental daily risk estimate (`/patients/{id}/risk`) shown in the patient's app and to approved caregivers, always with the note that it comes from simulated data and is not a medical assessment.
 
 | Recorded synthetic validation result | Value |
 | --- | --- |
@@ -180,7 +202,9 @@ Completed work:
 | Recall for reported-skip days at threshold 0.5 | 29.9%: detected 108 of 361; missed 253 |
 | Final held-out test evaluation | Not performed |
 
-These results measure the invented simulator. They do not show that the model predicts real missed medicine or is clinically useful. The target is a reported outcome, not proof of medicine ingestion. Threshold review, independent real-data feasibility and later-calendar-period evaluation remain unfinished. Live personal prediction is not deployed.
+These results measure the invented simulator. They do not show that the model predicts real missed medicine or is clinically useful. The target is a reported outcome, not proof of medicine ingestion. Threshold review, independent real-data feasibility and later-calendar-period evaluation remain unfinished. The in-app estimate is therefore labelled **Experimental**.
+
+Anonymous records from people who switch on **Help improve CareLink** can now be exported (`python -m app.research_export`) to retrain the model on real usage later.
 
 - [Synthetic generation, preparation and training instructions](ML/synthetic/README.md)
 - [Executed Colab notebook](ML/notebooks/CareLink_Synthetic_Model_Training.ipynb)
@@ -198,6 +222,7 @@ The table includes the latest mobile checks and earlier backend and deployment c
 | --- | --- |
 | Flutter static analysis | No issues found (8 December 2026) |
 | Flutter automated tests | **60 passed** (8 December 2026), after removing 13 tests that only covered the retired local-only prototype and adding 3 Today-screen tests |
+| Backend automated tests (latest) | **104 passed** (13 December 2026), including consent history, 30-day deletion and restore, anonymous research copies and the training export |
 | Backend automated tests | **69 passed** with `opentelemetry-api` 1.45.3, using isolated test databases (8 December 2026), including 19 prescription-reading tests |
 | Reports and Activity tests | **17 passed** (8 December 2026): report calculations, Reports screen, Health Connect screen with a fake source, and small-phone/large-text layouts |
 | Android build with Health Connect | App builds and runs on the emulator with compileSdk 37, minimum Android 8 and `FlutterFragmentActivity` (8 December 2026) |
@@ -229,14 +254,14 @@ The root build command checks backend tooling; it does not build the Flutter APK
 | `ML/notebooks/` | Google Colab training notebook |
 | `ML/evidence/` | Saved model-training evidence |
 | `Docs/` | Requirements, design, deployment and implementation records |
-| `web-portal/` | Angular/TypeScript portal: separate member's workstream |
+| `web-portal/` | Angular/TypeScript portal: separate member's workstream, not changed on this branch |
 | `render.yaml`, `neon.ts` | Hosting/database configuration without secret values |
 
 The earlier local-only Flutter prototype (`lib/features/`, `lib/app.dart`, `lib/core/navigation/`, `lib/core/notifications/`) and its tests were removed on 8 December 2026, because `main.dart` only starts the connected app. They remain available in Git history. Its demo database is never uploaded into a connected account.
 
 ## Next steps, in order
 
-1. **Agree on one backend with the team:** this branch's `backend/` is the one the app and Render use; `saif-backend` contains a separate, actively developed backend in `apps/backend/`. Decide which one the app uses before adding more backend features.
+1. **Link the Analytics API:** this branch's `backend/` stays the core API that the app and Render use. Saif's backend (`saif-backend`, `apps/backend/`) is linked as a separate Analytics API that reads data through the core API with the same sign-in: apply the linked-analytics kit, create the `carelink_analytics` database in Neon and deploy `carelink-analytics` on Render.
 2. **Finish social-login acceptance:** complete Google login and reopening/session checks; test Facebook with a real account and its app-switch/fallback behaviour.
 3. **Run the complete patient journey on a physical phone:** sign in, create schedules, report/correct doses, view history, edit profile and save readings against the hosted API.
 4. **Verify offline and reminder behaviour on that phone:** save offline, restart, reconnect, confirm upload and caregiver visibility; test denied permissions, background delivery, snooze and reboot recovery.
