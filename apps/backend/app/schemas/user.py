@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
@@ -34,6 +34,7 @@ class UserCreate(BaseModel):
         return value
 
 
+
 class UserRead(BaseModel):
     """Safe user information returned by the API."""
 
@@ -45,6 +46,20 @@ class UserRead(BaseModel):
     role: UserRole
     is_active: bool
     created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def normalize_created_at(
+        cls,
+        value: datetime,
+    ) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(
+                tzinfo=timezone.utc
+            )
+
+        return value.astimezone(timezone.utc)
+
 
 
 class UserLogin(BaseModel):
