@@ -72,6 +72,7 @@ def get_token_expiration_minutes() -> int:
 def create_access_token(
     user_id: UUID,
     session_id: UUID,
+    session_expires_at: datetime | None = None,
 ) -> str:
     """Create a signed, session-bound JWT access token."""
 
@@ -80,11 +81,34 @@ def create_access_token(
 
     now = datetime.now(timezone.utc)
 
+    expires_at = now + timedelta(
+        minutes=expire_minutes
+    )
+
+    if session_expires_at is not None:
+        if (
+            session_expires_at.tzinfo is None
+            or session_expires_at.utcoffset() is None
+        ):
+            raise ValueError(
+                "Session expiration must be timezone-aware"
+            )
+
+        expires_at = min(
+            expires_at,
+            session_expires_at,
+        )
+
+    if int(expires_at.timestamp()) <= int(now.timestamp()):
+        raise ValueError(
+            "Insufficient remaining session lifetime"
+        )
+
     payload = {
         "sub": str(user_id),
         "sid": str(session_id),
         "iat": now,
-        "exp": now + timedelta(minutes=expire_minutes),
+        "exp": expires_at,
         "type": "access",
     }
 

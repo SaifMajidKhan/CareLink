@@ -498,3 +498,47 @@ def test_refresh_rejects_access_token_as_refresh_token(
 
     assert response.status_code == 422
     assert original["access_token"] not in response.text
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"refresh_token": None},
+        {"refresh_token": "short-token"},
+    ],
+)
+def test_refresh_validation_disables_caching(
+    client,
+    payload,
+):
+    test_client, _ = client
+
+    response = test_client.post(
+        "/auth/refresh",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Pragma"] == "no-cache"
+
+
+def test_refresh_validation_preserves_safe_field_name(
+    client,
+):
+    test_client, _ = client
+
+    sensitive_token = "PRIVATE_REFRESH_TOKEN_MARKER"
+
+    response = refresh(
+        test_client,
+        sensitive_token,
+    )
+
+    assert response.status_code == 422
+    assert sensitive_token not in response.text
+
+    assert any(
+        error["loc"] == ["body", "refresh_token"]
+        for error in response.json()["detail"]
+    )

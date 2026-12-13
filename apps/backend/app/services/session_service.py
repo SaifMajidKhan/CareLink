@@ -185,6 +185,7 @@ def create_authenticated_session(
         access_token = create_access_token(
             user_id=credentials.user_id,
             session_id=credentials.session_id,
+            session_expires_at=credentials.expires_at,
         )
 
         result = AuthenticationCredentials(
@@ -339,10 +340,16 @@ def rotate_refresh_token(
         db.flush()
 
         # Issue a new session-bound access token.
-        access_token = create_access_token(
-            user_id=user_id,
-            session_id=session_id,
-        )
+        try:
+            access_token = create_access_token(
+                user_id=user_id,
+                session_id=session_id,
+                session_expires_at=session_expires_at,
+            )
+        except ValueError:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            ) from None
 
         credentials = AuthenticationCredentials(
             session_id=session_id,

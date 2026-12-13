@@ -15,6 +15,7 @@ SAFE_LOCATION_NAMES = frozenset({
     "full_name",
     "email",
     "password",
+    "refresh_token",
     "username",
     "grant_type",
     "scope",
@@ -151,7 +152,16 @@ async def request_validation_exception_handler(
         for error in exc.errors()
     ]
 
+    headers = {}
+
+    if request.url.path.startswith("/auth/"):
+        headers = {
+            "Cache-Control": "no-store",
+            "Pragma": "no-cache",
+        }
+
     return JSONResponse(
         status_code=422,
         content={"detail": errors},
+        headers=headers,
     )

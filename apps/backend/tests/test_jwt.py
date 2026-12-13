@@ -471,3 +471,92 @@ def test_legacy_access_token_without_session_rejected():
         decode_access_token(
             sign_payload(payload)
         )
+
+def test_access_token_expiration_capped_by_session():
+    session_expiration = (
+        datetime.now(timezone.utc)
+        + timedelta(minutes=10)
+    )
+
+    token = create_access_token(
+        uuid4(),
+        uuid4(),
+        session_expires_at=session_expiration,
+    )
+
+    payload = jwt.decode(
+        token,
+        TEST_SECRET,
+        algorithms=["HS256"],
+    )
+
+    assert payload["exp"] == int(
+        session_expiration.timestamp()
+    )
+
+
+def test_long_session_preserves_normal_jwt_lifetime():
+    token = create_access_token(
+        uuid4(),
+        uuid4(),
+        session_expires_at=(
+            datetime.now(timezone.utc)
+            + timedelta(days=30)
+        ),
+    )
+
+    payload = jwt.decode(
+        token,
+        TEST_SECRET,
+        algorithms=["HS256"],
+    )
+
+    assert payload["exp"] - payload["iat"] == 1800
+
+
+@pytest.mark.parametrize("seconds", [-60, -1, 0])
+def test_expired_session_cannot_issue_jwt(seconds):
+    with pytest.raises(ValueError):
+        create_access_token(
+            uuid4(),
+            uuid4(),
+            session_expires_at=(
+                datetime.now(timezone.utc)
+                + timedelta(seconds=seconds)
+            ),
+        )
+
+
+def test_naive_session_expiration_rejected():
+    with pytest.raises(ValueError):
+        create_access_token(
+            uuid4(),
+            uuid4(),
+            session_expires_at=datetime.now()
+            + timedelta(minutes=10),
+        )
+
+
+def test_session_expiration_with_timezone_offset():
+    offset = timezone(timedelta(hours=5))
+
+    expiration = (
+        datetime.now(offset)
+        + timedelta(minutes=10)
+    )
+
+    token = create_access_token(
+        uuid4(),
+        uuid4(),
+        session_expires_at=expiration,
+    )
+
+    payload = jwt.decode(
+        token,
+        TEST_SECRET,
+        algorithms=["HS256"],
+    )
+
+    assert payload["exp"] == int(
+        expiration.timestamp()
+    )

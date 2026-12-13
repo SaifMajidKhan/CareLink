@@ -539,3 +539,60 @@ def test_generation_failure_rolls_back_rotation(
         original.session_id,
         user_id,
     ) is not None
+
+def test_rotated_jwt_respects_session_expiration(
+    auth_db,
+):
+    import jwt
+
+    db, user_id = auth_db
+
+    original = create_authenticated_session(
+        db,
+        user_id,
+    )
+
+    session = db.get(
+        AuthSession,
+        original.session_id,
+    )
+
+    expiration = (
+        datetime.now(timezone.utc)
+        + timedelta(minutes=10)
+    )
+
+    session.expires_at = expiration
+
+    token = find_token(
+        db,
+        original.refresh_token,
+    )
+
+    token.expires_at = expiration
+
+    db.commit()
+
+    renewed = rotate_refresh_token(
+        db,
+        original.refresh_token,
+    )
+
+    claims = decode_access_token(
+        renewed.access_token
+    )
+
+    assert claims.session_id == original.session_id
+    assert claims.user_id == user_id
+
+    # Inspect expiration after verifying the JWT above.
+    payload = jwt.decode(
+        renewed.access_token,
+        options={"verify_signature": False},
+    )
+
+    assert payload["exp"] == int(
+        expiration.timestamp()
+    )
+
+    assert renewed.expires_at == expiration

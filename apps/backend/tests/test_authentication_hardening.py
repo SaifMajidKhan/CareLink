@@ -346,3 +346,35 @@ def test_unexpected_verification_error_is_not_swallowed(
                     user.email,
                     "SecurePassword123!",
                 )
+
+@pytest.mark.parametrize(
+    "email,password",
+    [
+        (
+            "login@example.com",
+            "WrongPassword123!",
+        ),
+        (
+            "nonexistent@example.com",
+            "WrongPassword123!",
+        ),
+    ],
+)
+def test_failed_login_disables_caching(
+    registered_user,
+    email,
+    password,
+):
+    test_client, _, _ = registered_user
+
+    response = test_client.post(
+        "/auth/login",
+        data={
+            "username": email,
+            "password": password,
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Pragma"] == "no-cache"
