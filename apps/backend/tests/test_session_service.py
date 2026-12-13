@@ -6,6 +6,11 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.refresh_tokens import hash_refresh_token
+from app.core.jwt_handler import decode_access_token
+
+from app.services.session_service import (
+    create_authenticated_session,
+)
 
 from app.models import (
     AuthRefreshToken,
@@ -289,3 +294,107 @@ def test_failed_token_creation_rolls_back_session(
         create_auth_session(db, user_id)
 
     assert count_sessions(db, user_id) == 0
+
+def test_authenticated_session_returns_valid_jwt(auth_db):
+    db, user_id = auth_db
+
+    credentials = create_authenticated_session(
+        db,
+        user_id,
+    )
+
+    claims = decode_access_token(
+        credentials.access_token
+    )
+
+    assert claims.user_id == user_id
+    assert claims.session_id == credentials.session_id
+
+    session = get_active_session(
+        db,
+        credentials.session_id,
+        user_id,
+    )
+
+    assert session.id == credentials.session_id
+
+
+def test_authenticated_credentials_repr_hides_tokens(
+    auth_db,
+):
+    db, user_id = auth_db
+
+    credentials = create_authenticated_session(
+        db,
+        user_id,
+    )
+
+    representation = repr(credentials)
+
+    assert credentials.access_token not in representation
+    assert credentials.refresh_token not in representation
+
+
+def test_jwt_signing_failure_rolls_back_authentication(
+    auth_db,
+    monkeypatch,
+):
+    db, user_id = auth_db
+
+    def fail_signing(*args, **kwargs):
+        raise RuntimeError("Simulated JWT signing failure")
+
+    monkeypatch.setattr(
+        session_service,
+        "create_access_token",
+        fail_signing,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Simulated JWT signing failure",
+    ):
+        create_authenticated_session(
+            db,
+            user_id,
+        )
+
+    assert count_sessions(db, user_id) == 0
+
+    token_count = db.scalar(
+        select(func.count())
+        .select_from(AuthRefreshToken)
+    )
+
+    assert token_count == 0
+
+
+def test_authenticated_session_persists_refresh_hash(
+    auth_db,
+):
+    db, user_id = auth_db
+
+    credentials = create_authenticated_session(
+        db,
+        user_id,
+    )
+
+    token = db.scalar(
+        select(AuthRefreshToken).where(
+            AuthRefreshToken.session_id
+            == credentials.session_id
+        )
+    )
+
+    assert token is not None
+
+    assert token.token_hash == hash_refresh_token(
+        credentials.refresh_token
+    )
+
+    assert token.consumed_at is None
+
+    assert (
+        as_utc(token.expires_at)
+        == credentials.expires_at
+    )

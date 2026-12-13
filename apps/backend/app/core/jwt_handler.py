@@ -2,6 +2,7 @@
 import os
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+from dataclasses import dataclass
 
 import jwt
 from dotenv import load_dotenv
@@ -12,6 +13,10 @@ load_dotenv()
 JWT_ALGORITHM = "HS256"
 MINIMUM_SECRET_BYTES = 32
 
+@dataclass(frozen=True)
+class AccessTokenClaims:
+    user_id: UUID
+    session_id: UUID
 
 def get_jwt_secret() -> str:
     """Validate and return the configured JWT signing secret."""
@@ -64,8 +69,11 @@ def get_token_expiration_minutes() -> int:
     return expire_minutes
 
 
-def create_access_token(user_id: UUID) -> str:
-    """Create a signed JWT access token."""
+def create_access_token(
+    user_id: UUID,
+    session_id: UUID,
+) -> str:
+    """Create a signed, session-bound JWT access token."""
 
     secret_key = get_jwt_secret()
     expire_minutes = get_token_expiration_minutes()
@@ -74,6 +82,7 @@ def create_access_token(user_id: UUID) -> str:
 
     payload = {
         "sub": str(user_id),
+        "sid": str(session_id),
         "iat": now,
         "exp": now + timedelta(minutes=expire_minutes),
         "type": "access",
@@ -86,8 +95,10 @@ def create_access_token(user_id: UUID) -> str:
     )
 
 
-def decode_access_token(token: str) -> UUID:
-    """Verify a JWT and return the authenticated user's ID."""
+def decode_access_token(
+    token: str,
+) -> AccessTokenClaims:
+    """Verify a JWT and return its user and session identifiers."""
 
     secret_key = get_jwt_secret()
 
@@ -99,6 +110,7 @@ def decode_access_token(token: str) -> UUID:
             options={
                 "require": [
                     "sub",
+                    "sid",
                     "iat",
                     "exp",
                     "type",
@@ -126,7 +138,15 @@ def decode_access_token(token: str) -> UUID:
                 "Invalid token lifetime"
             )
 
-        return UUID(payload["sub"])
+        if not isinstance(payload["sid"], str):
+            raise jwt.InvalidTokenError(
+                "Invalid session identifier"
+            )
+
+        return AccessTokenClaims(
+            user_id=UUID(payload["sub"]),
+            session_id=UUID(payload["sid"]),
+        )
 
     except (
         jwt.InvalidTokenError,
@@ -134,6 +154,7 @@ def decode_access_token(token: str) -> UUID:
         TypeError,
         KeyError,
         OverflowError,
+        AttributeError,
     ):
         raise ValueError(
             "Invalid or expired access token"

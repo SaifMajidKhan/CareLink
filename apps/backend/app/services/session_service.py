@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+from app.core.jwt_handler import create_access_token
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,6 +32,14 @@ class SessionCredentials:
     expires_at: datetime
     refresh_token: str = field(repr=False)
 
+@dataclass(frozen=True)
+class AuthenticationCredentials:
+    session_id: UUID
+    user_id: UUID
+    expires_at: datetime
+    access_token: str = field(repr=False)
+    refresh_token: str = field(repr=False)
+
 
 def as_utc(value: datetime) -> datetime:
     """Normalize database timestamps to UTC."""
@@ -41,7 +50,7 @@ def as_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def create_auth_session(
+def _prepare_auth_session(
     db: Session,
     user_id: UUID,
 ) -> SessionCredentials:
@@ -94,8 +103,6 @@ def create_auth_session(
             refresh_token=raw_token,
         )
 
-        db.commit()
-
         return credentials
 
     except Exception:
@@ -138,3 +145,57 @@ def get_active_session(
         )
 
     return auth_session
+
+def create_auth_session(
+    db: Session,
+    user_id: UUID,
+) -> SessionCredentials:
+    """Create and persist an authentication session."""
+
+    try:
+        credentials = _prepare_auth_session(
+            db,
+            user_id,
+        )
+
+        db.commit()
+
+        return credentials
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+def create_authenticated_session(
+    db: Session,
+    user_id: UUID,
+) -> AuthenticationCredentials:
+    """Create a session and sign its JWT atomically."""
+
+    try:
+        credentials = _prepare_auth_session(
+            db,
+            user_id,
+        )
+
+        access_token = create_access_token(
+            user_id=credentials.user_id,
+            session_id=credentials.session_id,
+        )
+
+        result = AuthenticationCredentials(
+            session_id=credentials.session_id,
+            user_id=credentials.user_id,
+            expires_at=credentials.expires_at,
+            access_token=access_token,
+            refresh_token=credentials.refresh_token,
+        )
+
+        db.commit()
+
+        return result
+
+    except Exception:
+        db.rollback()
+        raise

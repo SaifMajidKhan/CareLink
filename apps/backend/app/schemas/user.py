@@ -54,7 +54,10 @@ class UserLogin(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    """JWT token returned after successful login."""
+    """Authentication tokens returned after successful login."""
 
     access_token: str
     token_type: str = "bearer"
+    refresh_token: str
+    session_id: UUID
+    session_expires_at: datetime

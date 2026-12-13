@@ -1,7 +1,7 @@
 
 import base64
 from datetime import datetime, timedelta, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import jwt
 import pytest
@@ -42,6 +42,7 @@ def valid_payload():
 
     return {
         "sub": str(uuid4()),
+        "sid": str(uuid4()),
         "iat": int(now.timestamp()),
         "exp": int(
             (now + timedelta(minutes=30)).timestamp()
@@ -64,11 +65,19 @@ def sign_payload(
 
 def test_access_token_creation_and_decoding():
     user_id = uuid4()
+    session_id = uuid4()
 
-    token = create_access_token(user_id)
+    token = create_access_token(
+        user_id,
+        session_id,
+    )
 
     assert isinstance(token, str)
-    assert decode_access_token(token) == user_id
+
+    claims = decode_access_token(token)
+
+    assert claims.user_id == user_id
+    assert claims.session_id == session_id
 
 
 def test_invalid_token_rejected():
@@ -77,7 +86,7 @@ def test_invalid_token_rejected():
 
 
 def test_tampered_token_rejected():
-    token = create_access_token(uuid4())
+    token = create_access_token(uuid4(), uuid4())
 
     header, payload, signature = token.split(".")
 
@@ -129,7 +138,7 @@ def test_missing_secret_rejected(monkeypatch):
     monkeypatch.delenv("JWT_SECRET_KEY")
 
     with pytest.raises(RuntimeError):
-        create_access_token(uuid4())
+        create_access_token(uuid4(), uuid4())
 
 
 def test_wrong_signing_secret_rejected():
@@ -165,7 +174,7 @@ def test_alternative_signing_algorithm_rejected():
 
 @pytest.mark.parametrize(
     "claim",
-    ["sub", "iat", "exp", "type"],
+    ["sub", "sid", "iat", "exp", "type"],
 )
 def test_missing_required_claim_rejected(claim):
     payload = valid_payload()
@@ -308,7 +317,7 @@ def test_invalid_secret_configuration_rejected(
     monkeypatch,
     secret,
 ):
-    token = create_access_token(uuid4())
+    token = create_access_token(uuid4(), uuid4())
 
     monkeypatch.setenv(
         "JWT_SECRET_KEY",
@@ -316,7 +325,7 @@ def test_invalid_secret_configuration_rejected(
     )
 
     with pytest.raises(RuntimeError):
-        create_access_token(uuid4())
+        create_access_token(uuid4(), uuid4())
 
     with pytest.raises(RuntimeError):
         decode_access_token(token)
@@ -325,7 +334,7 @@ def test_invalid_secret_configuration_rejected(
 def test_missing_secret_prevents_decoding(
     monkeypatch,
 ):
-    token = create_access_token(uuid4())
+    token = create_access_token(uuid4(), uuid4())
 
     monkeypatch.delenv("JWT_SECRET_KEY")
 
@@ -336,7 +345,7 @@ def test_missing_secret_prevents_decoding(
 def test_unsupported_algorithm_configuration(
     monkeypatch,
 ):
-    token = create_access_token(uuid4())
+    token = create_access_token(uuid4(), uuid4())
 
     monkeypatch.setenv(
         "JWT_ALGORITHM",
@@ -344,7 +353,7 @@ def test_unsupported_algorithm_configuration(
     )
 
     with pytest.raises(RuntimeError):
-        create_access_token(uuid4())
+        create_access_token(uuid4(), uuid4())
 
     with pytest.raises(RuntimeError):
         decode_access_token(token)
@@ -369,13 +378,13 @@ def test_invalid_expiration_configuration(
     )
 
     with pytest.raises(RuntimeError):
-        create_access_token(uuid4())
+        create_access_token(uuid4(), uuid4())
 
 
 def test_token_contains_expected_claims():
     user_id = uuid4()
 
-    token = create_access_token(user_id)
+    token = create_access_token(user_id, uuid4())
 
     payload = jwt.decode(
         token,
@@ -386,12 +395,13 @@ def test_token_contains_expected_claims():
     assert payload["sub"] == str(user_id)
     assert payload["type"] == "access"
     assert payload["exp"] - payload["iat"] == 1800
+    assert str(UUID(payload["sid"])) == payload["sid"]
 
 
 def test_rotated_secret_invalidates_old_token(
     monkeypatch,
 ):
-    old_token = create_access_token(uuid4())
+    old_token = create_access_token(uuid4(), uuid4())
 
     monkeypatch.setenv(
         "JWT_SECRET_KEY",
@@ -403,8 +413,61 @@ def test_rotated_secret_invalidates_old_token(
 
     new_user_id = uuid4()
 
-    new_token = create_access_token(new_user_id)
+    new_token = create_access_token(new_user_id, uuid4())
 
-    assert decode_access_token(
-        new_token
-    ) == new_user_id
+    assert (
+    decode_access_token(new_token).user_id
+    == new_user_id
+    )
+
+@pytest.mark.parametrize(
+    "session_id",
+    [
+        "",
+        "not-a-uuid",
+        None,
+        12345,
+        True,
+        [],
+        {},
+    ],
+)
+def test_invalid_session_identifier_rejected(
+    session_id,
+):
+    payload = valid_payload()
+    payload["sid"] = session_id
+
+    with pytest.raises(ValueError):
+        decode_access_token(
+            sign_payload(payload)
+        )
+
+
+def test_access_token_preserves_session_identifier():
+    user_id = uuid4()
+    session_id = uuid4()
+
+    token = create_access_token(
+        user_id,
+        session_id,
+    )
+
+    payload = jwt.decode(
+        token,
+        TEST_SECRET,
+        algorithms=["HS256"],
+    )
+
+    assert payload["sid"] == str(session_id)
+
+
+def test_legacy_access_token_without_session_rejected():
+    payload = valid_payload()
+
+    del payload["sid"]
+
+    with pytest.raises(ValueError):
+        decode_access_token(
+            sign_payload(payload)
+        )

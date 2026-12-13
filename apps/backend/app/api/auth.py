@@ -3,13 +3,19 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user
-from app.core.jwt_handler import create_access_token
+
 from app.database import get_db
 from app.models import User
 from app.schemas.user import (
     UserCreate,
     UserRead,
     TokenResponse,
+)
+from fastapi import Response
+
+from app.services.session_service import (
+    InvalidSessionError,
+    create_authenticated_session,
 )
 from app.services.auth_service import authenticate_user
 from app.services.user_service import (
@@ -71,10 +77,11 @@ def register_caregiver_account(
     response_model=TokenResponse,
 )
 def login(
+    response: Response,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ):
-    """Authenticate a user and return an access token."""
+    """Authenticate a user and create a persistent session."""
 
     user = authenticate_user(
         db,
@@ -82,20 +89,35 @@ def login(
         password=form_data.password,
     )
 
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid email or password",
+        headers={
+            "WWW-Authenticate": "Bearer"
+        },
+    )
+
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-            headers={
-                "WWW-Authenticate": "Bearer"
-            },
+        raise unauthorized
+
+    try:
+        credentials = create_authenticated_session(
+            db,
+            user_id=user.id,
         )
 
-    access_token = create_access_token(user.id)
+    except InvalidSessionError:
+        raise unauthorized from None
+
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
 
     return TokenResponse(
-        access_token=access_token,
+        access_token=credentials.access_token,
         token_type="bearer",
+        refresh_token=credentials.refresh_token,
+        session_id=credentials.session_id,
+        session_expires_at=credentials.expires_at,
     )
 
 
