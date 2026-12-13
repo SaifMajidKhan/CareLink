@@ -1,3 +1,4 @@
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -9,21 +10,21 @@ from app.core.database_errors import (
     is_unique_constraint_violation,
 )
 
+
 class EmailAlreadyRegisteredError(Exception):
     pass
 
 
-def register_user(
+def prepare_user_registration(
     db: Session,
     data: UserCreate,
     role: UserRole,
 ) -> User:
     """
-    Register a patient or caregiver with a securely
-    hashed password.
+    Prepare a new account without committing the transaction.
 
-    Coordinator and administrator accounts cannot
-    be created through public registration.
+    The caller is responsible for committing or rolling
+    back the complete registration workflow.
     """
 
     if role not in (
@@ -55,6 +56,36 @@ def register_user(
     db.add(user)
 
     try:
+        db.flush()
+
+    except IntegrityError as exc:
+        if is_unique_constraint_violation(
+            exc,
+            constraint_name="ix_users_email",
+            sqlite_columns=("users.email",),
+        ):
+            raise EmailAlreadyRegisteredError() from None
+
+        raise
+
+    return user
+
+
+
+def register_user(
+    db: Session,
+    data: UserCreate,
+    role: UserRole,
+) -> User:
+    """Register and persist a patient or caregiver."""
+
+    try:
+        user = prepare_user_registration(
+            db=db,
+            data=data,
+            role=role,
+        )
+
         db.commit()
 
     except IntegrityError as exc:
@@ -69,6 +100,9 @@ def register_user(
 
         raise
 
+    except Exception:
+        db.rollback()
+        raise
 
     db.refresh(user)
 

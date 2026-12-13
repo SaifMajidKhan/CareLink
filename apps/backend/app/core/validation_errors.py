@@ -16,6 +16,7 @@ SAFE_LOCATION_NAMES = frozenset({
     "email",
     "password",
     "refresh_token",
+    "role",
     "username",
     "grant_type",
     "scope",

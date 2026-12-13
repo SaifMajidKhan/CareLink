@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import (
@@ -7,6 +8,7 @@ from pydantic import (
     EmailStr,
     Field,
     SecretStr,
+    computed_field,
     field_validator,
 )
 
@@ -72,3 +74,66 @@ class RefreshTokenRequest(BaseModel):
         min_length=43,
         max_length=43,
     )
+
+class UnifiedRegistrationRequest(BaseModel):
+    """Registration contract for mobile and web clients."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=2, max_length=150)
+    email: EmailStr
+    password: SecretStr = Field(
+        min_length=8,
+        max_length=128,
+    )
+    role: Literal["patient", "caregiver"]
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def normalize_name(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+
+        return value
+
+    def to_user_create(self) -> UserCreate:
+        """Convert client data into the internal schema."""
+
+        return UserCreate(
+            full_name=self.name,
+            email=self.email,
+            password=self.password.get_secret_value(),
+        )
+
+class UnifiedLoginRequest(BaseModel):
+    """JSON credentials accepted from connected clients."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    password: SecretStr
+
+class UnifiedUserRead(UserRead):
+    """Safe user profile compatible with connected clients."""
+
+    @computed_field
+    @property
+    def name(self) -> str:
+        return self.full_name
+
+    @computed_field
+    @property
+    def enabled(self) -> bool:
+        return self.is_active
+
+class UnifiedTokenResponse(TokenResponse):
+    """Authentication response shared by connected clients."""
+
+    user: UnifiedUserRead
+
+    @computed_field
+    @property
+    def token(self) -> str:
+        """Compatibility alias for the access token."""
+
+        return self.access_token
