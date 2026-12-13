@@ -79,6 +79,7 @@ PUBLIC_OPERATIONS = {
     ("POST", "/auth/login"),
     ("POST", "/auth/register"),
     ("POST", "/auth/register/caregiver"),
+    ("POST", "/auth/refresh"),
 }
 
 
@@ -109,7 +110,7 @@ def test_openapi_security_contract():
 
     assert public == PUBLIC_OPERATIONS
     assert len(protected) == 23
-    assert len(public | protected) == 29
+    assert len(public | protected) == 30
 
     assert {
         "type": "http",

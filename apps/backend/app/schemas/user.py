@@ -6,6 +6,7 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    SecretStr,
     field_validator,
 )
 
@@ -61,3 +62,13 @@ class TokenResponse(BaseModel):
     refresh_token: str
     session_id: UUID
     session_expires_at: datetime
+
+class RefreshTokenRequest(BaseModel):
+    """Credentials accepted when renewing authentication."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    refresh_token: SecretStr = Field(
+        min_length=43,
+        max_length=43,
+    )

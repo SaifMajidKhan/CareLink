@@ -10,12 +10,14 @@ from app.schemas.user import (
     UserCreate,
     UserRead,
     TokenResponse,
+    RefreshTokenRequest,
 )
 from fastapi import Response
 
 from app.services.session_service import (
     InvalidSessionError,
     create_authenticated_session,
+    rotate_refresh_token,
 )
 from app.services.auth_service import authenticate_user
 from app.services.user_service import (
@@ -120,6 +122,44 @@ def login(
         session_expires_at=credentials.expires_at,
     )
 
+@router.post(
+    "/refresh",
+    response_model=TokenResponse,
+)
+def refresh_authentication(
+    data: RefreshTokenRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """Renew authentication using a single-use refresh token."""
+
+    try:
+        credentials = rotate_refresh_token(
+            db,
+            raw_token=data.refresh_token.get_secret_value(),
+        )
+
+    except InvalidSessionError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired refresh token",
+            headers={
+                "WWW-Authenticate": "Bearer",
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+            },
+        ) from None
+
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+
+    return TokenResponse(
+        access_token=credentials.access_token,
+        token_type="bearer",
+        refresh_token=credentials.refresh_token,
+        session_id=credentials.session_id,
+        session_expires_at=credentials.expires_at,
+    )
 
 @router.get(
     "/me",

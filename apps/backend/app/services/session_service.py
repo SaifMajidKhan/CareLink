@@ -24,6 +24,9 @@ SESSION_LIFETIME_DAYS = 30
 class InvalidSessionError(Exception):
     """Authentication session is invalid or unavailable."""
 
+class RefreshTokenReplayError(InvalidSessionError):
+    """A previously consumed refresh token was reused."""
+
 
 @dataclass(frozen=True)
 class SessionCredentials:
@@ -195,6 +198,167 @@ def create_authenticated_session(
         db.commit()
 
         return result
+
+    except Exception:
+        db.rollback()
+        raise
+
+def rotate_refresh_token(
+    db: Session,
+    raw_token: str,
+) -> AuthenticationCredentials:
+    """Rotate a refresh token and detect attempted reuse."""
+
+    try:
+        try:
+            token_hash = hash_refresh_token(raw_token)
+
+        except ValueError:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            ) from None
+
+        # Identify the associated session without locking
+        # the token first.
+        session_id = db.scalar(
+            select(AuthRefreshToken.session_id)
+            .where(
+                AuthRefreshToken.token_hash == token_hash
+            )
+        )
+
+        if session_id is None:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            )
+
+        # Identify the session owner.
+        user_id = db.scalar(
+            select(AuthSession.user_id)
+            .where(AuthSession.id == session_id)
+        )
+
+        if user_id is None:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            )
+
+        # Lock the user before the session to maintain
+        # a consistent authentication lock order.
+        user = db.scalar(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+        if user is None or not user.is_active:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            )
+
+        # Serialize refresh operations for this session.
+        auth_session = db.scalar(
+            select(AuthSession)
+            .where(
+                AuthSession.id == session_id,
+                AuthSession.user_id == user_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+        if auth_session is None:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            )
+
+        # Read the latest token state after acquiring
+        # the session lock.
+        refresh_token = db.scalar(
+            select(AuthRefreshToken)
+            .where(
+                AuthRefreshToken.session_id == session_id,
+                AuthRefreshToken.token_hash == token_hash,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+        if refresh_token is None:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            )
+
+        now = datetime.now(timezone.utc)
+
+        session_expires_at = as_utc(
+            auth_session.expires_at
+        )
+
+        if (
+            auth_session.revoked_at is not None
+            or session_expires_at <= now
+        ):
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            )
+
+        # A consumed token indicates attempted reuse.
+        if refresh_token.consumed_at is not None:
+            auth_session.revoked_at = now
+
+            # Revocation must survive the rejected request.
+            db.commit()
+
+            raise RefreshTokenReplayError(
+                "Invalid authentication session"
+            )
+
+        if as_utc(refresh_token.expires_at) <= now:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            )
+
+        # Consume the existing token.
+        refresh_token.consumed_at = now
+
+        # Generate its replacement.
+        replacement_raw = generate_refresh_token()
+
+        replacement = AuthRefreshToken(
+            session_id=session_id,
+            token_hash=hash_refresh_token(
+                replacement_raw
+            ),
+            created_at=now,
+            expires_at=session_expires_at,
+        )
+
+        db.add(replacement)
+        db.flush()
+
+        # Issue a new session-bound access token.
+        access_token = create_access_token(
+            user_id=user_id,
+            session_id=session_id,
+        )
+
+        credentials = AuthenticationCredentials(
+            session_id=session_id,
+            user_id=user_id,
+            expires_at=session_expires_at,
+            access_token=access_token,
+            refresh_token=replacement_raw,
+        )
+
+        db.commit()
+
+        return credentials
+
+    except RefreshTokenReplayError:
+        # Revocation was already committed.
+        raise
 
     except Exception:
         db.rollback()

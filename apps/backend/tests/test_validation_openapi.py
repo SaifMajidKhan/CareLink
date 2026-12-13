@@ -135,4 +135,4 @@ def test_openapi_generation_is_repeatable():
         for method in path
     )
 
-    assert operations == 29
+    assert operations == 30
