@@ -148,10 +148,56 @@ async def request_validation_exception_handler(
 ) -> JSONResponse:
     """Return validation feedback without rejected input values."""
 
+    raw_errors = exc.errors()
+
+    if (
+        request.url.path == "/auth/register"
+        and request.method == "POST"
+    ):
+        body = exc.body
+
+        selected_schema = (
+            "UnifiedRegistrationRequest"
+            if isinstance(body, dict)
+            and ("name" in body or "role" in body)
+            else "UserCreate"
+        )
+
+        normalized_errors = []
+
+        for error in raw_errors:
+            location = error.get("loc", ())
+
+            if (
+                isinstance(location, (tuple, list))
+                and len(location) >= 2
+                and location[0] == "body"
+                and location[1] in (
+                    "UserCreate",
+                    "UnifiedRegistrationRequest",
+                )
+            ):
+                if location[1] != selected_schema:
+                    continue
+
+                error = {
+                    **error,
+                    "loc": (
+                        "body",
+                        *location[2:],
+                    ),
+                }
+
+            normalized_errors.append(error)
+
+        if normalized_errors:
+            raw_errors = normalized_errors
+
     errors = [
         sanitize_validation_error(error)
-        for error in exc.errors()
+        for error in raw_errors
     ]
+
 
     headers = {}
 

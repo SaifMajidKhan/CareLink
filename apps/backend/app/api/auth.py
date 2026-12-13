@@ -1,8 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user
+from app.core.login_requests import (
+    LoginCredentials,
+    parse_login_request,
+)
 
 from app.database import get_db
 from app.models import User
@@ -11,6 +14,12 @@ from app.schemas.user import (
     UserRead,
     TokenResponse,
     RefreshTokenRequest,
+    UnifiedRegistrationRequest,
+    UnifiedTokenResponse,
+    UnifiedUserRead,
+)
+from app.services.unified_auth_service import (
+    register_and_authenticate,
 )
 from fastapi import Response
 
@@ -32,25 +41,50 @@ router = APIRouter(
 )
 
 
+
 @router.post(
     "/register",
-    response_model=UserRead,
+    response_model=UserRead | UnifiedTokenResponse,
     status_code=status.HTTP_201_CREATED,
 )
 def register(
-    data: UserCreate,
+    data: UserCreate | UnifiedRegistrationRequest,
+    response: Response,
     db: Session = Depends(get_db),
 ):
-    """Register a new patient."""
+    """
+    Register a new account.
+
+    Legacy clients receive the registered patient profile.
+
+    Unified clients can register patient or caregiver
+    accounts and receive authentication credentials
+    immediately.
+    """
+
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
 
     try:
+        if isinstance(data, UnifiedRegistrationRequest):
+            result = register_and_authenticate(
+                db=db,
+                data=data,
+            )
+
+            return result.to_response()
+
         return register_patient(db, data)
 
     except EmailAlreadyRegisteredError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Email already registered",
-        )
+            headers={
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+            },
+        ) from None
 
 
 @router.post(
@@ -74,21 +108,97 @@ def register_caregiver_account(
         )
 
 
+
 @router.post(
     "/login",
-    response_model=TokenResponse,
+    response_model=UnifiedTokenResponse | TokenResponse,
+    responses={
+        422: {
+            "description": "Request validation failed",
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "$ref": "#/components/schemas/HTTPValidationError",
+                    },
+                },
+            },
+        },
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "required": [
+                            "email",
+                            "password",
+                        ],
+                        "additionalProperties": False,
+                        "properties": {
+                            "email": {
+                                "type": "string",
+                                "format": "email",
+                            },
+                            "password": {
+                                "type": "string",
+                                "format": "password",
+                                "writeOnly": True,
+                            },
+                        },
+                    },
+                },
+                "application/x-www-form-urlencoded": {
+                    "schema": {
+                        "type": "object",
+                        "required": [
+                            "username",
+                            "password",
+                        ],
+                        "properties": {
+                            "username": {
+                                "type": "string",
+                            },
+                            "password": {
+                                "type": "string",
+                                "format": "password",
+                            },
+                            "grant_type": {
+                                "type": "string",
+                                "pattern": "^password$",
+                            },
+                            "scope": {
+                                "type": "string",
+                                "default": "",
+                            },
+                            "client_id": {
+                                "type": "string",
+                            },
+                            "client_secret": {
+                                "type": "string",
+                                "format": "password",
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    },
 )
 def login(
     response: Response,
-    form_data: OAuth2PasswordRequestForm = Depends(),
+    login_data: LoginCredentials = Depends(
+        parse_login_request
+    ),
     db: Session = Depends(get_db),
 ):
-    """Authenticate a user and create a persistent session."""
+    """Authenticate JSON and legacy form clients."""
 
     user = authenticate_user(
         db,
-        email=form_data.username,
-        password=form_data.password,
+        email=login_data.email,
+        password=login_data.password,
     )
 
     unauthorized = HTTPException(
@@ -104,6 +214,12 @@ def login(
     if user is None:
         raise unauthorized
 
+    user_profile = (
+        UnifiedUserRead.model_validate(user)
+        if login_data.unified
+        else None
+    )
+
     try:
         credentials = create_authenticated_session(
             db,
@@ -116,13 +232,21 @@ def login(
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
 
-    return TokenResponse(
-        access_token=credentials.access_token,
-        token_type="bearer",
-        refresh_token=credentials.refresh_token,
-        session_id=credentials.session_id,
-        session_expires_at=credentials.expires_at,
-    )
+    token_data = {
+        "access_token": credentials.access_token,
+        "token_type": "bearer",
+        "refresh_token": credentials.refresh_token,
+        "session_id": credentials.session_id,
+        "session_expires_at": credentials.expires_at,
+    }
+
+    if login_data.unified:
+        return UnifiedTokenResponse(
+            **token_data,
+            user=user_profile,
+        )
+
+    return TokenResponse(**token_data)
 
 @router.post(
     "/refresh",
