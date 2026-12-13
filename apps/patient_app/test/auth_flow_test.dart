@@ -3,12 +3,17 @@ import 'package:carelink_patient/connected/connected_app.dart';
 import 'package:carelink_patient/connected/config/app_config.dart';
 import 'package:carelink_patient/connected/data/api_client.dart';
 import 'package:carelink_patient/connected/screens/caregiver_home_screen.dart';
+import 'package:carelink_patient/connected/data/privacy_consent.dart';
 import 'package:carelink_patient/connected/screens/intro_screen.dart';
+import 'package:carelink_patient/connected/screens/privacy_consent_screen.dart';
 import 'package:carelink_patient/connected/screens/welcome_screen.dart';
 import 'package:carelink_patient/connected/screens/sign_in_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+/// Secure-storage entry for someone who already agreed to the current policy.
+const agreed = {'carelink_privacy_choice': '{"version":"$privacyPolicyVersion","research":true}'};
 
 class AuthApi extends ApiClient {
   AuthApi() : super(AppConfig.apiBase);
@@ -72,7 +77,7 @@ Future<void> fillRegistration(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('the first open plays the intro, then asks who is using CareLink', (
+  testWidgets('the first open plays the intro, asks about privacy, then who is using CareLink', (
     tester,
   ) async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -82,6 +87,14 @@ void main() {
     expect(find.text('Scan your prescription'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('intro-skip')));
     await tester.pumpAndSettle();
+    // The privacy screen comes before anything else, with research on by default.
+    expect(find.byType(PrivacyConsentScreen), findsOneWidget);
+    expect(find.byType(WelcomeScreen), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('privacy-agree')));
+    await tester.pumpAndSettle();
+    final choice = await PrivacyConsent.read();
+    expect(choice?.current, isTrue);
+    expect(choice?.research, isTrue);
     expect(find.byType(WelcomeScreen), findsOneWidget);
     expect(find.text('Who is using CareLink?'), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
@@ -93,7 +106,7 @@ void main() {
   testWidgets('after the intro has been seen the app opens on the role choice', (
     tester,
   ) async {
-    FlutterSecureStorage.setMockInitialValues({'carelink_intro_seen': '1'});
+    FlutterSecureStorage.setMockInitialValues({'carelink_intro_seen': '1', ...agreed});
     await tester.pumpWidget(const ConnectedCareLinkApp());
     await tester.pumpAndSettle();
     expect(find.byType(IntroScreen), findsNothing);
@@ -126,6 +139,7 @@ void main() {
     tester,
   ) async {
     FlutterSecureStorage.setMockInitialValues({
+      ...agreed,
       'carelink_session': '{"token":"test-token","server":"http://invalid.example.test","user":{"id":"test-caregiver","name":"Member","role":"caregiver"}}',
     });
     await tester.pumpWidget(const ConnectedCareLinkApp());

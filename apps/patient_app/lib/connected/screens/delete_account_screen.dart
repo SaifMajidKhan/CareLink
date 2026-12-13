@@ -5,11 +5,13 @@ import '../data/api_client.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 
-/// Permanently deletes the account, for patients and caregivers alike
-/// (Google Play requires deletion in the app for every account type).
+/// Deletes the account, for patients and caregivers alike (Google Play
+/// requires deletion in the app for every account type).
 ///
-/// Shows exactly what will be removed, offers signing out instead, and pops
-/// with true once the server has deleted the account.
+/// The account is deactivated at once and permanently deleted after 30 days;
+/// signing in before then offers to restore it. Shows exactly what will be
+/// removed, offers signing out instead, and pops with true once the server
+/// has accepted the request.
 class DeleteAccountScreen extends StatefulWidget {
   const DeleteAccountScreen({
     super.key,
@@ -33,6 +35,9 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
   final _confirm = TextEditingController();
   Map<String, dynamic> _summary = const {};
   bool _busy = false;
+
+  /// Patients: keep an anonymous copy for research (starts as their Settings choice).
+  bool? _keepAnonymous;
   String? _error;
 
   @override
@@ -54,6 +59,15 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
     } catch (_) {
       // The general wording below is shown instead of exact numbers.
     }
+    if (widget.caregiver) return;
+    try {
+      final consent = await widget.api.call('GET', '/me/consents');
+      if (mounted && consent is Map && consent.containsKey('research')) {
+        setState(() => _keepAnonymous = consent['research'] == true);
+      }
+    } catch (_) {
+      // Without the current choice, the checkbox is not shown and nothing changes.
+    }
   }
 
   int? _count(String key) => _summary[key] is int ? _summary[key] as int : null;
@@ -69,7 +83,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
     if (widget.caregiver) {
       final notes = _count('notes_written');
       return [
-        (lose, 'Your account and sign-in are deleted.'),
+        (lose, 'Your account is switched off straight away and you are signed out.'),
         (
           lose,
           connections != null && connections > 0
@@ -83,7 +97,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
     }
     final medicines = _count('medicines'), reports = _count('reports'), readings = _count('readings');
     return [
-      (lose, 'Your account and sign-in are deleted.'),
+      (lose, 'Your account is switched off straight away and you are signed out.'),
       (
         lose,
         medicines != null && reports != null
@@ -112,7 +126,13 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
       _error = null;
     });
     try {
-      await widget.api.call('POST', '/me/delete', {'confirm': 'DELETE'});
+      final result = await widget.api.call('POST', '/me/delete', {
+        'confirm': 'DELETE',
+        if (_keepAnonymous != null) 'keep_anonymous': _keepAnonymous,
+      });
+      if (!mounted) return;
+      final date = result is Map ? DateTime.tryParse('${result['delete_on'] ?? ''}') : null;
+      if (date != null) await _showDeactivated(date);
       if (mounted) Navigator.pop(context, true);
     } on ApiFailure catch (failure) {
       if (mounted) setState(() => _error = failure.message);
@@ -123,6 +143,24 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _showDeactivated(DateTime date) => showDialog<void>(
+    context: context,
+    builder: (c) => AlertDialog(
+      key: const ValueKey('account-deactivated'),
+      title: const Text('Your account is switched off'),
+      content: Text(
+        'It will be permanently deleted on ${_date(date)}.\n\n'
+        'Changed your mind? Sign in before then and choose Restore account.',
+      ),
+      actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+    ),
+  );
+
+  static String _date(DateTime d) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${d.day} ${months[d.month - 1]} ${d.year}';
   }
 
   @override
@@ -137,7 +175,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('This cannot be undone', style: text.titleLarge?.copyWith(color: AppTheme.danger)),
+                Text('What happens next', style: text.titleLarge?.copyWith(color: AppTheme.danger)),
                 const SizedBox(height: 10),
                 for (final (icon, line) in _lines)
                   Padding(
@@ -158,6 +196,43 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 12),
+          CareCard(
+            key: const ValueKey('delete-grace'),
+            color: AppTheme.tealSoft,
+            borderColor: const Color(0xFFCCFBF1),
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.restore_rounded, color: AppTheme.tealDark),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'You have 30 days to change your mind. Sign in before then to restore '
+                    'everything. After 30 days, your account and records are permanently deleted.',
+                    style: text.bodyMedium,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!widget.caregiver && _keepAnonymous != null) ...[
+            const SizedBox(height: 12),
+            CareCard(
+              padding: EdgeInsets.zero,
+              child: CheckboxListTile(
+                key: const ValueKey('delete-keep-anonymous'),
+                value: _keepAnonymous,
+                onChanged: _busy ? null : (v) => setState(() => _keepAnonymous = v ?? false),
+                title: const Text('Help improve CareLink'),
+                subtitle: const Text(
+                  'Keep an anonymous copy of your dose and reading history (no name, email or dates) '
+                  'to train our predictions. Untick to delete everything.',
+                ),
+              ),
+            ),
+          ],
           if (widget.pendingReports > 0) ...[
             const SizedBox(height: 12),
             CareNotice(
@@ -204,7 +279,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(Icons.delete_forever_outlined),
-            label: const Text('Permanently delete my account'),
+            label: const Text('Delete my account'),
           ),
           const SizedBox(height: 10),
           OutlinedButton(

@@ -86,3 +86,12 @@ How a photo is read (`app/prescriptions.py`):
 The server log records how long each reading and each scan took (`Gemini answered in …`, `Prescription read in …`). On 8 December 2026 a fictional prescription took 6.6 seconds with both readings.
 
 Set `GEMINI_API_KEY` privately in Render (or an ignored local env file). Host the API in a region the model accepts (the US service works; Singapore was refused). Without it the endpoint answers 503 and the app explains that scanning is not set up. Use fictional prescriptions while on the free tier.
+
+## Privacy choices, account deletion and research data
+
+- **Privacy choices** (`consents` table): the app's first-launch screen asks people to agree to the privacy policy and shows a separate **Help improve CareLink** switch (on by default, changeable in Profile). Every choice is stored as a new row with the date and policy version. API: `GET /me/consents`, `POST /me/consents`. Bump `POLICY_VERSION` in `app/lifecycle.py` and `privacyPolicyVersion` in the app together when the policy changes.
+- **Deleting an account** (`account_closures` table): `POST /me/delete` deactivates the account straight away (signed out, hidden from caregivers). Signing in within 30 days returns `closing` with the date, and `POST /me/restore` brings everything back. After that the account is purged permanently; the server checks at start-up and every few hours. Set `ACCOUNT_DELETE_GRACE_DAYS` to change the 30 days.
+- **Anonymous research records** (`research_records` table): kept only from people who agreed and have at least 14 days of history. They contain no name, email, account ID, medicine names, notes or calendar dates.
+- **Training export**: `python -m app.research_export training.csv` writes anonymous rows for model training. Keep the file out of the repository.
+
+New tables are created automatically on the next deploy (the existing tables are not changed).

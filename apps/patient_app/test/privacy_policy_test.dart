@@ -20,6 +20,11 @@ void main() {
       'Gemini',
       'not a medical device',
       'delete your account',
+      '30 days',
+      'Restore account',
+      'anonymous',
+      'never contain your name, email, account ID',
+      'Help improve CareLink',
     ]) {
       expect(all, contains(phrase), reason: phrase);
     }

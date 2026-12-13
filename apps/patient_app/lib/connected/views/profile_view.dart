@@ -22,7 +22,13 @@ class ProfileView extends StatelessWidget {
     required this.onDelete,
     this.remindersOn = false,
     this.caregivers = const [],
+    this.research = false,
+    this.onResearch,
   });
+
+  /// "Help improve CareLink": anonymous records for model training.
+  final bool research;
+  final ValueChanged<bool>? onResearch;
 
   final Map<String, dynamic> user;
   final bool remindersOn;
@@ -138,6 +144,15 @@ class ProfileView extends StatelessWidget {
             onReminders,
           ),
           _Item(Icons.favorite_border_rounded, 'Health Connect', 'Steps and heart rate from your phone', onHealthConnect),
+          if (onResearch != null)
+            _Item(
+              Icons.science_outlined,
+              'Help improve CareLink',
+              null,
+              () => onResearch!(!research),
+              switchValue: research,
+              key: const ValueKey('settings-research'),
+            ),
         ]),
         const SizedBox(height: 16),
         _Group('HELP AND ACCOUNT', [
@@ -151,12 +166,16 @@ class ProfileView extends StatelessWidget {
 }
 
 class _Item {
-  const _Item(this.icon, this.title, this.subtitle, this.onTap, {this.danger = false});
+  const _Item(this.icon, this.title, this.subtitle, this.onTap, {this.danger = false, this.switchValue, this.key});
   final IconData icon;
   final String title;
   final String? subtitle;
   final VoidCallback onTap;
   final bool danger;
+
+  /// Shows a switch instead of the arrow.
+  final bool? switchValue;
+  final Key? key;
 }
 
 class _Group extends StatelessWidget {
@@ -184,6 +203,7 @@ class _Group extends StatelessWidget {
               for (var i = 0; i < items.length; i++) ...[
                 if (i > 0) const Divider(height: 1, indent: 50),
                 InkWell(
+                  key: items[i].key,
                   onTap: items[i].onTap,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
@@ -216,7 +236,13 @@ class _Group extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+                        if (items[i].switchValue != null)
+                          Switch(
+                            value: items[i].switchValue!,
+                            onChanged: (_) => items[i].onTap(),
+                          )
+                        else
+                          const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
                       ],
                     ),
                   ),

@@ -6,6 +6,23 @@ from sqlalchemy import select
 from test_workflow import connection, register, report, schedule, setup
 
 
+def purge_now(c):
+    """Skip the 30-day wait: ask the server to purge with a zero grace period."""
+    import os
+    os.environ['ACCOUNT_DELETE_GRACE_DAYS'] = '0'
+    try:
+        from app import lifecycle
+        from app.database import AccountClosure
+        with c.app.state.sessions() as s:
+            for row in s.scalars(select(AccountClosure)).all():
+                row.purge_after = datetime.now(timezone.utc).isoformat()
+            s.commit()
+        c.app.state.last_purge = None
+        c.get('/health')
+    finally:
+        os.environ.pop('ACCOUNT_DELETE_GRACE_DAYS', None)
+
+
 def test_sign_in_lasts_about_30_days(tmp_path):
     c = setup(tmp_path)
     register(c, 'long@example.test')
@@ -48,8 +65,10 @@ def test_deleting_an_account_removes_its_data_and_sign_in(tmp_path):
     c.post('/reports', headers=p, json=report(sc['id'], today))
     assert c.post('/me/delete', headers=p, json={'confirm': 'yes'}).status_code == 422
     assert c.post('/me/delete', headers=p, json={'confirm': 'DELETE'}).status_code == 200
-    # The old sign-in no longer works and nothing is left for this patient.
+    # The old sign-in no longer works at once.
     assert c.get('/me', headers=p).status_code == 401
+    # After the grace period nothing is left for this patient.
+    purge_now(c)
     with c.app.state.sessions() as s:
         assert s.get(User, pid) is None
         assert s.scalars(select(Record).where(Record.owner == pid)).all() == []
@@ -84,8 +103,9 @@ def test_a_caregiver_can_delete_their_account_without_touching_patient_records(t
     c.post('/reports', headers=p, json=report(sc['id'], today))
     c.post(f'/connections/{cid}/notes', headers=cg, json={'text': 'Remember water'})
     assert c.post('/me/delete', headers=cg, json={'confirm': 'DELETE'}).status_code == 200
-    # The caregiver is gone and signed out.
+    # The caregiver is signed out, and gone after the grace period.
     assert c.get('/me', headers=cg).status_code == 401
+    purge_now(c)
     with c.app.state.sessions() as s:
         assert s.get(User, cgid) is None
     # The patient keeps their medicines and reports, and the connection is gone.

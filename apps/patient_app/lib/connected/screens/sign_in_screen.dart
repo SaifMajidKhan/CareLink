@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../auth/account_role.dart';
 import '../auth/auth_validation.dart';
 import '../auth/social_sign_in.dart';
@@ -19,6 +20,7 @@ class SignInScreen extends StatefulWidget {
     this.api,
     this.social,
     this.onChangeRole,
+    this.roleChosen = false,
   });
   final Future<void> Function(String, Map<String, dynamic>) onSignedIn;
   final String? initialServer;
@@ -29,6 +31,11 @@ class SignInScreen extends StatefulWidget {
 
   /// Shown as "Change" beside the chosen role when creating an account.
   final VoidCallback? onChangeRole;
+
+  /// True when the person picked "I take medicines" or "I look after someone"
+  /// before signing in. Signing in to an account of the other kind then asks
+  /// before continuing.
+  final bool roleChosen;
   @override
   State<SignInScreen> createState() => _SignInScreenState();
 }
@@ -103,11 +110,98 @@ class _SignInScreenState extends State<SignInScreen> {
     if (role == null) {
       throw ApiFailure('Use the CareLink web portal for this account.');
     }
-    if (_caregiver && role != AccountRole.caregiver) {
-      throw ApiFailure('This is a patient account. Use the patient sign-in.');
+    final expected = widget.registrationRole;
+    if (!_register && (widget.roleChosen || _caregiver) && role != expected) {
+      final keep = await _confirmOtherRole(role);
+      if (!keep) {
+        await _signOutQuietly(result['token'] as String);
+        if (mounted) {
+          _password.clear();
+          setState(() {
+            _error = role == AccountRole.caregiver
+                ? 'That email belongs to a caregiver account. Sign in with your patient account.'
+                : 'That email belongs to a patient account. Sign in with your caregiver account.';
+          });
+        }
+        return;
+      }
     }
     await widget.onSignedIn(_api.baseUrl, Map<String, dynamic>.from(result));
     TextInput.finishAutofillContext();
+  }
+
+  /// The account is the other kind from the one chosen. Returns true to
+  /// continue with it anyway.
+  Future<bool> _confirmOtherRole(AccountRole actual) async {
+    final caregiver = actual == AccountRole.caregiver;
+    final chosen = caregiver ? 'I take medicines' : 'I look after someone';
+    final kind = caregiver ? 'caregiver' : 'patient';
+    final answer = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialog) {
+        final text = Theme.of(dialog).textTheme;
+        return AlertDialog(
+          key: const ValueKey('role-mismatch'),
+          icon: Container(
+            width: 56,
+            height: 56,
+            decoration: const BoxDecoration(color: AppTheme.tealSoft, shape: BoxShape.circle),
+            child: Icon(
+              caregiver ? Icons.volunteer_activism_rounded : Icons.medication_rounded,
+              color: AppTheme.tealDark,
+              size: 28,
+            ),
+          ),
+          title: Text('This is a $kind account'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'You chose “$chosen”, but this email is signed up as a $kind'
+                '${caregiver ? ' (someone who looks after patients)' : ' (someone who takes medicines)'}.',
+                style: text.bodyMedium,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Continue as a $kind, or go back and sign in with your '
+                '${caregiver ? 'patient' : 'caregiver'} account.',
+                style: text.bodyMedium?.copyWith(color: AppTheme.muted),
+              ),
+            ],
+          ),
+          actionsOverflowDirection: VerticalDirection.up,
+          actionsOverflowButtonSpacing: 8,
+          actions: [
+            TextButton(
+              key: const ValueKey('role-mismatch-back'),
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Use another account'),
+            ),
+            FilledButton(
+              key: const ValueKey('role-mismatch-continue'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text('Continue as $kind'),
+            ),
+          ],
+        );
+      },
+    );
+    return answer ?? false;
+  }
+
+  /// Ends the session the server just opened, so nothing stays signed in.
+  Future<void> _signOutQuietly(String token) async {
+    final previous = _api.token;
+    _api.token = token;
+    try {
+      await _api.call('POST', '/auth/logout');
+    } catch (_) {
+      // Best effort: the token is never saved on this phone.
+    } finally {
+      _api.token = previous;
+    }
   }
 
   Future<void> _submit() async {

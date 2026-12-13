@@ -13,7 +13,8 @@ from .database import (database, User, CaregiverProfile, SessionToken, Connectio
                        SocialIdentity, SocialFlow)
 from .schemas import (Registration, Credentials, Profile, CaregiverProfileUpdate, Schedule, StopSchedule,
                       DoseReport, Reading, RequestConnection, Decision, Note, AccountStatus, Assignment,
-                      PrescriptionPhoto, ImportantFlag)
+                      PrescriptionPhoto, ImportantFlag, ConsentChange, DeleteRequest)
+from . import lifecycle
 from .privacy import render_html as privacy_html
 from . import risk as risk_model
 from .prescriptions import gemini_reader, read_prescription, ReaderUnavailable, ReaderFailed
@@ -27,7 +28,7 @@ def public(user): return {k: getattr(user, k) for k in ('id', 'name', 'role', 'c
 def unpack(record): return dict(json.loads(record.body), id=record.id, version=record.version, received_at=record.created)
 
 def create_app(url=None):
-    app = FastAPI(title='CareLink', version='0.2.0')
+    app = FastAPI(title='CareLink', version='0.3.0')
     sessions = database(url)
     app.state.sessions = sessions
     # Replaceable in tests; reads GEMINI_API_KEY / GEMINI_MODEL from the environment.
@@ -41,13 +42,19 @@ def create_app(url=None):
         with sessions() as session:
             yield session
 
-    def user(authorization: str = Header(default=''), s=Depends(db)):
+    def signed_in(authorization: str = Header(default=''), s=Depends(db)):
+        """Any valid sign-in, including an account waiting to be deleted."""
         token = authorization.removeprefix('Bearer ')
         row = s.get(SessionToken, digest(token))
         if not row or row.expires < now(): raise HTTPException(401, 'Please sign in again')
         result = s.get(User, row.user_id)
         if not result or not result.enabled: raise HTTPException(401, 'Account unavailable')
         return result
+
+    def user(u=Depends(signed_in), s=Depends(db)):
+        if lifecycle.closure(s, u.id):
+            raise HTTPException(423, 'This account is scheduled for deletion. Restore it to continue.')
+        return u
 
     def patient(u=Depends(user)):
         if u.role != 'patient': raise HTTPException(403, 'Only patients can change their records')
@@ -77,13 +84,33 @@ def create_app(url=None):
         s.add(SessionToken(digest=digest(token), user_id=u.id,
             expires=(datetime.now(timezone.utc) + timedelta(days=int(os.getenv('SESSION_DAYS', '30')))).isoformat()))
         s.commit()
-        return {'token': token, 'user': public(u)}
+        result = {'token': token, 'user': public(u)}
+        closing = lifecycle.closure(s, u.id)
+        if closing:
+            # Signed in, but only to restore the account or sign out again.
+            result['closing'] = lifecycle.closing_info(closing)
+        return result
+
+    def purge_due():
+        """Permanently delete accounts whose 30 days are over. Runs at start-up
+        and at most every few hours while the server is busy."""
+        app.state.last_purge = datetime.now(timezone.utc)
+        with sessions() as s:
+            return lifecycle.purge_due(s, lambda pid, start, end: build_doses(s, pid, start, end))
+
+    def purge_if_due():
+        last = getattr(app.state, 'last_purge', None)
+        if last is None or datetime.now(timezone.utc) - last > timedelta(hours=6):
+            try: purge_due()
+            except Exception: pass   # never block a request because of cleanup
 
     register_social_routes(app, sessions, limiter, login_result)
     register_native_routes(app, sessions, limiter, login_result)
 
     @app.get('/health')
-    def health(): return {'status': 'ok', 'mode': 'FYP demonstration; fictional data only'}
+    def health():
+        purge_if_due()
+        return {'status': 'ok', 'mode': 'FYP demonstration; fictional data only'}
 
     @app.get('/research/synthetic-example')
     def synthetic_example(u=Depends(user)):
@@ -112,7 +139,7 @@ def create_app(url=None):
         return login_result(s, u)
 
     @app.post('/auth/logout')
-    def logout(authorization: str = Header(), u=Depends(user), s=Depends(db)):
+    def logout(authorization: str = Header(), u=Depends(signed_in), s=Depends(db)):
         row = s.get(SessionToken, digest(authorization.removeprefix('Bearer ')))
         if row: s.delete(row)
         s.commit()
@@ -269,27 +296,44 @@ def create_app(url=None):
         }
 
     @app.post('/me/delete')
-    def delete_account(data: dict, u=Depends(user), s=Depends(db)):
-        """Permanently delete the account and everything stored for it.
+    def delete_account(data: DeleteRequest, u=Depends(user), s=Depends(db)):
+        """Deactivate the account now and delete it permanently after the grace period.
 
-        Required by Google Play for apps that let people create accounts.
+        Google Play requires account deletion for apps that let people create
+        accounts. The owner can restore it by signing in before the date shown.
         """
-        if (data or {}).get('confirm') != 'DELETE':
+        if data.confirm != 'DELETE':
             raise HTTPException(422, 'Type DELETE to confirm.')
-        links = s.scalars(select(Connection).where(or_(Connection.patient == u.id, Connection.caregiver == u.id))).all()
-        for link in links:
-            s.execute(delete(Record).where(Record.kind == 'note', Record.key.like(link.id + '|%')))
-            s.delete(link)
-        s.execute(delete(Record).where(Record.owner == u.id))
-        s.execute(delete(SessionToken).where(SessionToken.user_id == u.id))
-        s.execute(delete(SocialIdentity).where(SocialIdentity.user_id == u.id))
-        s.execute(delete(SocialFlow).where(SocialFlow.user_id == u.id))
-        s.execute(delete(Audit).where(Audit.actor == u.id))
-        profile = s.get(CaregiverProfile, u.id)
-        if profile: s.delete(profile)
-        s.delete(s.get(User, u.id))
+        if data.keep_anonymous is not None:
+            lifecycle.record_consent(s, u.id, 'research', data.keep_anonymous, lifecycle.POLICY_VERSION, 'delete')
+        audit(s, u, 'account.close', u.id)
+        row = lifecycle.close_account(s, u)
         s.commit()
-        return {'deleted': True}
+        if lifecycle.grace_days() == 0:
+            purge_due()
+        return {'deleted': True, 'delete_on': row.purge_after[:10], 'grace_days': lifecycle.grace_days()}
+
+    @app.post('/me/restore')
+    def restore_account(u=Depends(signed_in), s=Depends(db)):
+        """Undo a deletion request during the grace period."""
+        if not lifecycle.restore_account(s, u):
+            raise HTTPException(409, 'This account is not scheduled for deletion.')
+        audit(s, u, 'account.restore', u.id)
+        s.commit()
+        return {'restored': True, 'user': public(u)}
+
+    @app.get('/me/consents')
+    def consents(u=Depends(user), s=Depends(db)):
+        return lifecycle.consent_status(s, u.id)
+
+    @app.post('/me/consents')
+    def save_consent(data: ConsentChange, u=Depends(user), s=Depends(db)):
+        """Record a privacy choice. Every change is kept, so there is proof of what was agreed."""
+        if data.kind == 'terms' and not data.granted:
+            raise HTTPException(422, 'The privacy policy must be accepted to use CareLink.')
+        lifecycle.record_consent(s, u.id, data.kind, data.granted, data.policy_version, data.source)
+        s.commit()
+        return lifecycle.consent_status(s, u.id)
 
     @app.post('/schedules/{schedule_id}/important')
     def mark_important(schedule_id: str, data: ImportantFlag, u=Depends(patient), s=Depends(db)):
@@ -436,7 +480,8 @@ def create_app(url=None):
         rows = s.execute(
             select(Connection, CaregiverProfile.clinic_name)
             .outerjoin(CaregiverProfile, CaregiverProfile.user_id == Connection.caregiver)
-            .where(or_(Connection.patient == u.id, Connection.caregiver == u.id))
+            .where(or_(Connection.patient == u.id, Connection.caregiver == u.id),
+                   Connection.state != 'closed')
         ).all()
         result = []
         for row, clinic_name in rows:
@@ -564,6 +609,9 @@ def create_app(url=None):
             audit(s,u,'alert.acknowledge',key);s.commit()
         return {'acknowledged':True}
 
+    # Used by the training export (python -m app.research_export).
+    app.state.doses_for = lambda s, pid, start, end: build_doses(s, pid, start, end)
+    purge_if_due()
     return app
 
 app = create_app()

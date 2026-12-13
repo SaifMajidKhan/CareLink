@@ -7,7 +7,7 @@ lib/connected/models/privacy_policy.dart; keep the two in step.
 from html import escape
 import os
 
-EFFECTIVE = '9 December 2026'
+EFFECTIVE = '13 December 2026'
 
 SECTIONS: list[tuple[str, list[str]]] = [
     ('Who we are', [
@@ -43,7 +43,25 @@ SECTIONS: list[tuple[str, list[str]]] = [
         'To provide the app: medicine reminders, history, reports, prescription reading and the caregiver '
         'sharing that you approve.',
         'To keep the service secure: sign-in sessions, abuse limits and a record of changes to health reports.',
+        'To improve CareLink\'s medicine-risk predictions, only if you agree, using anonymous records as '
+        'described below.',
         'We do not sell personal information and we do not show advertising.',
+    ]),
+    ('Anonymous records to improve CareLink', [
+        'When you first open CareLink, you choose whether to help improve the app by letting us keep anonymous '
+        'records to train and test our medicine-risk predictions. The switch is on unless you turn it off, and '
+        'you can change it at any time in Profile → Help improve CareLink. Using CareLink does not depend on it.',
+        'Anonymous records contain only: whether each dose was taken, skipped or not confirmed, the hour of the '
+        'dose, blood-pressure and blood-glucose values, the condition you chose, and a day number counted from '
+        'your first record. They never contain your name, email, account ID, medicine names, notes, photos or '
+        'calendar dates. A new random code is used instead of your account, so a record cannot be traced back '
+        'to you.',
+        'We only keep records for people with at least 14 days of history, keep them for up to 3 years, and '
+        'never sell them or share them with advertisers.',
+        'If you turn the switch off, your records are not used for this from then on. Anonymous copies made '
+        'before cannot be linked to you, so they cannot be picked out and removed.',
+        'We keep a record of each privacy choice you make, with its date and the policy version, as proof of '
+        'what you agreed to.',
     ]),
     ('Who can see your information', [
         'Caregivers you approve can see the information you share with them. You can remove a caregiver at any '
@@ -60,9 +78,15 @@ SECTIONS: list[tuple[str, list[str]]] = [
     ]),
     ('Keeping and deleting your information', [
         'We keep your information while your account exists.',
-        'You can delete your account at any time in the app: Settings → Delete my account. This permanently '
-        'removes your account, your health records and your care connections from our servers. You can also '
-        'ask us to delete it using the contact below. Health Connect data is never stored by us.',
+        'You can delete your account at any time in the app: Profile → Delete my account (caregivers: My '
+        'profile → Delete my account). Your account is switched off straight away: you are signed out and your '
+        'caregivers lose access.',
+        'You then have 30 days to change your mind: sign in and choose Restore account. After 30 days, your '
+        'account, health records, care connections and privacy choices are permanently deleted from our '
+        'servers. If you agreed to help improve CareLink, an anonymous copy as described above is kept; untick '
+        'the box on the delete screen to remove everything.',
+        'You can also ask us to delete your account using the contact below. Health Connect data is never '
+        'stored by us.',
     ]),
     ('Children', [
         'CareLink is intended for adults. It is not directed at children under 13.',

@@ -15,7 +15,7 @@ class IntroScreen extends StatefulWidget {
 }
 
 class _IntroScreenState extends State<IntroScreen> with TickerProviderStateMixin {
-  late final _splash = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  late final _splash = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
   late final _slides = [
     for (var i = 0; i < 3; i++) AnimationController(vsync: this, duration: const Duration(milliseconds: 2600)),
   ];

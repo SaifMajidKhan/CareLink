@@ -136,3 +136,16 @@ class PrescriptionPhoto(BaseModel):
 
 class ImportantFlag(BaseModel):
     important: bool
+
+
+class ConsentChange(BaseModel):
+    kind: Literal['terms', 'research']
+    granted: bool
+    policy_version: str = Field(min_length=4, max_length=20)
+    source: Literal['onboarding', 'settings', 'delete'] = 'settings'
+
+
+class DeleteRequest(BaseModel):
+    confirm: str = Field(max_length=20)
+    # Optional last-minute choice on the delete screen: keep an anonymous copy?
+    keep_anonymous: bool | None = None

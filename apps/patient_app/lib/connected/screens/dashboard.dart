@@ -15,6 +15,7 @@ import 'readings_screen.dart';
 import 'reports_screen.dart';
 import 'activity_screen.dart';
 import '../data/health_source.dart';
+import '../data/privacy_consent.dart';
 import 'care_screen.dart';
 import 'care_identity_screen.dart';
 import 'edit_profile_screen.dart';
@@ -63,6 +64,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   int _tab = 0, _pendingCount = 0;
   late Map<String, dynamic> _profileData;
   bool _busy = false, _remindersEnabled = false;
+
+  /// "Help improve CareLink" (anonymous records for training), from Settings.
+  bool _research = false;
 
   /// Shown on Today and Health; loaded in the background.
   List<Map<String, dynamic>> _readings = [];
@@ -119,6 +123,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     try {
       final settings = await store.cached('reminders');
       _remindersEnabled = settings?['data'] == true;
+      unawaited(_loadResearch());
       await reminders.initialize();
       await _refresh();
       await reminders.handleLaunch();
@@ -577,6 +582,34 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     if (mounted) await _refresh();
   }
 
+  Future<void> _loadResearch() async {
+    // Records the first-launch agreement on this account, then shows the switch.
+    await PrivacyConsent.sync(store.api, store.userId);
+    final value = await PrivacyConsent.research(store.api);
+    if (mounted) setState(() => _research = value);
+  }
+
+  Future<void> _setResearch(bool value) async {
+    final before = _research;
+    setState(() => _research = value);
+    try {
+      final saved = await PrivacyConsent.setResearch(store.api, store.userId, value);
+      if (mounted) setState(() => _research = saved);
+    } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      setState(() => _research = before);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            failure.isOffline
+                ? 'You are offline. Try again when connected.'
+                : 'This setting could not be changed right now. Please try again later.',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _deleteAccount() async {
     final deleted = await Navigator.push<bool>(
       context,
@@ -863,6 +896,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         ),
         onSignOut: _logout,
         onDelete: _deleteAccount,
+        research: _research,
+        onResearch: _setResearch,
       ),
       _ => TodayView(
         requests: [for (final r in _requests) r.$2],

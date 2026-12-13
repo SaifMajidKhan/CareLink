@@ -1,6 +1,6 @@
 """PostgreSQL in deployment; isolated SQLite database for local demonstrations."""
 import os
-from sqlalchemy import create_engine, String, Text, Integer, UniqueConstraint, ForeignKey
+from sqlalchemy import create_engine, String, Text, Integer, Float, UniqueConstraint, ForeignKey
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -80,6 +80,43 @@ class Audit(Base):
     target: Mapped[str] = mapped_column(String(160))
     at: Mapped[str] = mapped_column(String(40))
     previous: Mapped[str] = mapped_column(Text, default='')
+
+class Consent(Base):
+    """Every privacy choice a person makes, kept as history (never overwritten)."""
+    __tablename__ = 'consents'
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(40), index=True)
+    kind: Mapped[str] = mapped_column(String(20))            # terms | research
+    granted: Mapped[int] = mapped_column(Integer)
+    policy_version: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(20))          # onboarding | settings | delete
+    at: Mapped[str] = mapped_column(String(40))
+
+class AccountClosure(Base):
+    """An account the owner asked to delete. Deactivated now, purged after the grace period."""
+    __tablename__ = 'account_closures'
+    user_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    requested_at: Mapped[str] = mapped_column(String(40))
+    purge_after: Mapped[str] = mapped_column(String(40), index=True)
+    connections: Mapped[str] = mapped_column(Text, default='[]')   # [[id, previous state], ...]
+
+class ResearchRecord(Base):
+    """Anonymous history kept for model training, only for people who agreed.
+
+    No name, email, account ID, medicine name, free text or calendar date:
+    days are counted from the person's first record and the research ID is
+    random, so a row cannot be traced back to an account.
+    """
+    __tablename__ = 'research_records'
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    research_id: Mapped[str] = mapped_column(String(20), index=True)
+    condition: Mapped[str] = mapped_column(String(40), default='')
+    day: Mapped[int] = mapped_column(Integer)
+    hour: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[str] = mapped_column(String(20))            # dose | blood_pressure | glucose
+    outcome: Mapped[str] = mapped_column(String(20), default='')  # taken | skipped | not_confirmed
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    secondary: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 def connection_url(value):
     """Accept provider URLs without requiring users to edit their passwords."""
