@@ -370,3 +370,72 @@ def rotate_refresh_token(
     except Exception:
         db.rollback()
         raise
+
+
+def revoke_auth_session(
+    db: Session,
+    session_id: UUID,
+    user_id: UUID,
+) -> bool:
+    """
+    Revoke a specific authentication session.
+
+    Returns True when the session is newly revoked.
+    Returns False when the session was already revoked.
+
+    Invalid, expired or incorrectly owned sessions
+    are rejected.
+    """
+
+    try:
+        # Maintain the same lock order used during
+        # session creation and refresh token rotation.
+        user = db.scalar(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+        if user is None or not user.is_active:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            )
+
+        # Restrict revocation to the specified owner.
+        auth_session = db.scalar(
+            select(AuthSession)
+            .where(
+                AuthSession.id == session_id,
+                AuthSession.user_id == user_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+        if auth_session is None:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            )
+
+        now = datetime.now(timezone.utc)
+
+        if as_utc(auth_session.expires_at) <= now:
+            raise InvalidSessionError(
+                "Invalid authentication session"
+            )
+
+        # Preserve the original revocation timestamp.
+        if auth_session.revoked_at is not None:
+            db.commit()
+            return False
+
+        auth_session.revoked_at = now
+
+        db.commit()
+
+        return True
+
+    except Exception:
+        db.rollback()
+        raise

@@ -257,10 +257,10 @@ requirements remain applicable.
 | GET | /auth/me | Bearer access token |
 | GET | /me | Bearer access token |
 
-The current API inventory contains 31 operations:
+The current API inventory contains 32 operations:
 
 - 7 operations without access-token authentication.
-- 24 protected operations.
+- 25 protected operations.
 
 The refresh endpoint requires a valid refresh token
 even though it does not require an access token.
@@ -285,3 +285,91 @@ registration and login compatibility checkpoint:
 
 Passing local backend tests does not establish
 production readiness or clinical validation.
+
+
+## Logout and Session Revocation
+
+### Endpoint
+
+POST /auth/logout
+
+Authentication:
+Authorization: Bearer <access_token>
+
+Accepted request bodies:
+- No request body
+- Empty JSON object {}
+- JSON null
+
+Unexpected fields and invalid request bodies are rejected.
+
+Successful response (HTTP 200):
+
+```json
+{
+  "signed_out": true
+}
+```
+
+### Security Guarantees
+
+- Session identity is derived exclusively from verified JWT claims.
+- The client cannot select another user's session through request data.
+- Logout revokes only the current authentication session.
+- Existing access and refresh credentials for that session become unusable.
+- Previously rotated credentials cannot restore a revoked session.
+- Independent sessions remain active.
+- Repeated logout is idempotent while the JWT, account and session lifetime remain valid.
+- The original revocation timestamp is preserved.
+- Invalid authentication returns a generic HTTP 401 response.
+- Unexpected request fields return sanitized HTTP 422 responses.
+- Authentication responses use no-store and no-cache headers.
+- Patient, caregiver, coordinator and administrator accounts can log out.
+
+### Transactional Concurrency
+
+Session revocation and refresh rotation use consistent database
+locking order to serialize changes affecting the same account.
+
+If logout acquires the user lock first, subsequent refresh rotation
+is rejected.
+
+If refresh acquires the user lock first, logout subsequently revokes
+the session, invalidating the newly issued credentials.
+
+Concurrent logout requests preserve a single revocation timestamp.
+
+PostgreSQL concurrency verification uses independent database
+connections and committed synthetic test accounts.
+
+### Client Integration Requirements
+
+Flutter and Angular clients must:
+
+- Send the current access token when requesting logout.
+- Stop background refresh operations when logout begins.
+- Clear locally stored authentication credentials.
+- Prevent delayed refresh responses from restoring local authentication.
+- Handle expired access tokens and network failures safely.
+- Redirect users to the appropriate unauthenticated screen.
+
+Local credential removal does not guarantee server-side revocation
+when the logout request fails.
+
+### Verification
+
+- Transactional revocation tests: 36
+- Logout API tests: 24
+- Comprehensive logout security tests: 30
+- PostgreSQL logout concurrency tests: 12
+- Total new tests: 102
+
+### Remaining Limitations
+
+- Concurrent HTTP-level logout and refresh testing remains pending.
+- Requests authenticated before revocation may already be in progress.
+- Expired access tokens cannot authorize logout.
+- Account-wide session revocation is not exposed through this endpoint.
+- Permanent revocation following account deactivation requires a
+  separate account lifecycle policy.
+- Client integration and deployed-environment verification remain pending.

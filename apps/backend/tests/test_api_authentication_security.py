@@ -16,6 +16,7 @@ PROTECTED_OPERATIONS = [
     ("GET", "/analytics/adherence"),
     ("GET", "/analytics/risk"),
     ("POST", "/analytics/risk/evaluate-alerts"),
+    ("POST", "/auth/logout"),
 
     ("GET", "/caregiver-alerts"),
     (
@@ -110,8 +111,8 @@ def test_openapi_security_contract():
                 public.add((method, path))
 
     assert public == PUBLIC_OPERATIONS
-    assert len(protected) == 24
-    assert len(public | protected) == 31
+    assert len(protected) == 25
+    assert len(public | protected) == 32
 
     assert {
         "type": "http",

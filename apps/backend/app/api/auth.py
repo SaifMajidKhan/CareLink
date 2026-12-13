@@ -1,7 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_current_user
+from app.core.dependencies import (
+    get_current_user,
+    get_access_token_claims,
+    unauthorized_credentials,
+)
+
+from app.core.jwt_handler import AccessTokenClaims
 from app.core.login_requests import (
     LoginCredentials,
     parse_login_request,
@@ -17,6 +23,8 @@ from app.schemas.user import (
     UnifiedRegistrationRequest,
     UnifiedTokenResponse,
     UnifiedUserRead,
+    LogoutResponse,
+    LogoutRequest,
 )
 from app.services.unified_auth_service import (
     register_and_authenticate,
@@ -27,6 +35,7 @@ from app.services.session_service import (
     InvalidSessionError,
     create_authenticated_session,
     rotate_refresh_token,
+    revoke_auth_session,
 )
 from app.services.auth_service import authenticate_user
 from app.services.user_service import (
@@ -297,3 +306,64 @@ def get_my_profile(
     """Return the authenticated user's profile."""
 
     return current_user
+
+
+
+@router.post(
+    "/logout",
+    response_model=LogoutResponse,
+    status_code=status.HTTP_200_OK,
+    responses={
+        401: {
+            "description": "Invalid or expired authentication credentials",
+            "headers": {
+                "WWW-Authenticate": {
+                    "schema": {"type": "string"}
+                },
+                "Cache-Control": {
+                    "schema": {"type": "string"}
+                },
+                "Pragma": {
+                    "schema": {"type": "string"}
+                },
+            },
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["detail"],
+                        "properties": {
+                            "detail": {"type": "string"}
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
+def logout(
+    response: Response,
+    data: LogoutRequest | None = None,
+    claims: AccessTokenClaims = Depends(
+        get_access_token_claims
+    ),
+    db: Session = Depends(get_db),
+):
+    """Revoke the current authentication session."""
+
+    try:
+        revoke_auth_session(
+            db,
+            session_id=claims.session_id,
+            user_id=claims.user_id,
+        )
+
+    except InvalidSessionError:
+        raise unauthorized_credentials() from None
+
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+
+    return LogoutResponse(
+        signed_out=True,
+    )

@@ -152,3 +152,10 @@ class UnifiedTokenResponse(TokenResponse):
         """Compatibility alias for the access token."""
 
         return self.access_token
+
+class LogoutRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LogoutResponse(BaseModel):
+    signed_out: bool
