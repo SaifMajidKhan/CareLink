@@ -13,11 +13,12 @@ EXPECTED_TABLES = {
     "caregiver_alerts",
     "auth_sessions",
     "social_identities",
+    "auth_refresh_tokens",
 }
 
 
 def test_all_core_tables_exist():
-    """Check that all nine CareLink tables are registered."""
+    """Check that all ten CareLink tables are registered."""
 
     actual_tables = set(Base.metadata.tables.keys())
 

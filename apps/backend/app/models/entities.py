@@ -485,3 +485,61 @@ class SocialIdentity(Base):
             name="ck_social_identity_subject",
         ),
     )
+
+class AuthRefreshToken(Base):
+    """Hashed, single-use refresh token belonging to an authentication session."""
+
+    __tablename__ = "auth_refresh_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("auth_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    token_hash: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+    )
+
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        index=True,
+    )
+
+    consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "token_hash",
+            name="uq_auth_refresh_token_hash",
+        ),
+        CheckConstraint(
+            "length(token_hash) = 64",
+            name="ck_auth_refresh_token_hash_length",
+        ),
+        CheckConstraint(
+            "expires_at > created_at",
+            name="ck_auth_refresh_token_expiration",
+        ),
+        CheckConstraint(
+            "consumed_at IS NULL OR consumed_at >= created_at",
+            name="ck_auth_refresh_token_consumption",
+        ),
+    )
