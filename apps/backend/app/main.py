@@ -1,6 +1,9 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from app.api.auth import router as auth_router
+from app.api.social_auth import (
+    router as social_auth_router,
+)
 from app.api.medications import router as medications_router
 from app.api.schedules import router as schedules_router
 from app.api.adherence import router as adherence_router
@@ -18,6 +21,9 @@ from app.core.cors import configure_cors
 from app.core.validation_errors import (
     request_validation_exception_handler,
 )
+from app.core.access_logging import (
+    configure_access_logging,
+)
 from app.core.openapi import configure_openapi
 
 app = FastAPI(
@@ -29,6 +35,8 @@ app = FastAPI(
     version="0.2.0",
 )
 
+configure_access_logging()
+
 configure_cors(app)
 
 app.add_exception_handler(
@@ -37,6 +45,7 @@ app.add_exception_handler(
 )
 
 app.include_router(auth_router)
+app.include_router(social_auth_router)
 app.include_router(profile_router)
 app.include_router(medications_router)
 app.include_router(schedules_router)

@@ -3,6 +3,8 @@ from pwdlib import PasswordHash
 
 password_hasher = PasswordHash.recommended()
 
+SOCIAL_ONLY_PASSWORD_HASH = "!social-only"
+
 MAX_PASSWORD_LENGTH = 128
 
 DUMMY_PASSWORD_HASH = password_hasher.hash(

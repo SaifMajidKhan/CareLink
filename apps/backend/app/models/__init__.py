@@ -13,6 +13,7 @@ from app.models.entities import (
     SocialIdentity,
     User,
     UserRole,
+    SocialFlow,
 )
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "AuthRefreshToken",
     "AuthSession",
     "SocialIdentity",
+    "SocialFlow",
 ]

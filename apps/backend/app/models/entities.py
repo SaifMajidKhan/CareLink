@@ -543,3 +543,115 @@ class AuthRefreshToken(Base):
             name="ck_auth_refresh_token_consumption",
         ),
     )
+
+
+class SocialFlow(Base):
+    __tablename__ = "social_flows"
+
+    __table_args__ = (
+        CheckConstraint(
+            "provider IN ('google', 'facebook')",
+            name="ck_social_flows_provider",
+        ),
+        CheckConstraint(
+            "status IN "
+            "('pending', 'processing', 'ready', "
+            "'consumed', 'failed')",
+            name="ck_social_flows_status",
+        ),
+        CheckConstraint(
+            "length(state_digest) = 64",
+            name="ck_social_flows_state_digest",
+        ),
+        CheckConstraint(
+            "length(code_challenge) = 43",
+            name="ck_social_flows_challenge",
+        ),
+        CheckConstraint(
+            "handoff_digest IS NULL OR "
+            "length(handoff_digest) = 64",
+            name="ck_social_flows_handoff_digest",
+        ),
+        CheckConstraint(
+            "expires_at > created_at",
+            name="ck_social_flows_expiry",
+        ),
+        CheckConstraint(
+            "("
+            "status IN ('pending', 'processing') "
+            "AND nonce IS NOT NULL "
+            "AND provider_verifier IS NOT NULL "
+            "AND handoff_digest IS NULL "
+            "AND user_id IS NULL"
+            ") OR ("
+            "status = 'ready' "
+            "AND nonce IS NULL "
+            "AND provider_verifier IS NULL "
+            "AND handoff_digest IS NOT NULL "
+            "AND user_id IS NOT NULL"
+            ") OR ("
+            "status IN ('consumed', 'failed') "
+            "AND nonce IS NULL "
+            "AND provider_verifier IS NULL "
+            "AND handoff_digest IS NULL"
+            ")",
+            name="ck_social_flows_state_consistency",
+        ),
+    )
+
+    state_digest: Mapped[str] = mapped_column(
+        String(64),
+        primary_key=True,
+    )
+
+    provider: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
+
+    code_challenge: Mapped[str] = mapped_column(
+        String(43),
+        nullable=False,
+    )
+
+    nonce: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+
+    provider_verifier: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="pending",
+    )
+
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="CASCADE",
+        ),
+        nullable=True,
+        index=True,
+    )
+
+    handoff_digest: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+    )
+
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        index=True,
+    )

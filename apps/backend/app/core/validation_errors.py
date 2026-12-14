@@ -16,6 +16,13 @@ SAFE_LOCATION_NAMES = frozenset({
     "email",
     "password",
     "refresh_token",
+    "provider",
+    "id_token",
+    "state",
+    "code",
+    "code_challenge",
+    "code_verifier",
+    "error",
     "role",
     "username",
     "grant_type",
@@ -206,6 +213,9 @@ async def request_validation_exception_handler(
             "Cache-Control": "no-store",
             "Pragma": "no-cache",
         }
+
+    if request.url.path.startswith("/auth/social/"):
+        headers["Referrer-Policy"] = "no-referrer"
 
     return JSONResponse(
         status_code=422,

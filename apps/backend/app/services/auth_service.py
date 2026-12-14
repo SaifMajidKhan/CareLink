@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import (
+    SOCIAL_ONLY_PASSWORD_HASH,
     MAX_PASSWORD_LENGTH,
     perform_dummy_password_verification,
     verify_password,
@@ -27,7 +28,11 @@ def authenticate_user(
         select(User).where(User.email == normalized_email)
     )
 
-    if user is None or not user.is_active:
+    if (
+        user is None
+        or not user.is_active
+        or user.password_hash == SOCIAL_ONLY_PASSWORD_HASH
+    ):
         perform_dummy_password_verification(password)
         return None
 
