@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../auth/account_role.dart';
+import '../widgets/carelink_logo.dart';
 
 /// "Who is using CareLink?" — pick patient or caregiver, then create an
 /// account. Shown when signed out, after the intro.
@@ -37,12 +38,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(color: AppTheme.tealDark, borderRadius: BorderRadius.circular(12)),
-                      child: const Icon(Icons.favorite_rounded, color: Colors.white, size: 22),
-                    ),
+                    const CareLinkMark(size: 40),
                     const SizedBox(width: 10),
                     Flexible(
                       child: Text(

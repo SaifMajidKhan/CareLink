@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../core/theme/app_theme.dart';
+import 'carelink_logo.dart';
 
 class CareLinkBrand extends StatelessWidget {
   const CareLinkBrand({super.key, this.compact = false});
@@ -10,18 +10,7 @@ class CareLinkBrand extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Container(
-        padding: EdgeInsets.all(compact ? 9 : 12),
-        decoration: BoxDecoration(
-          color: AppTheme.teal,
-          borderRadius: BorderRadius.circular(compact ? 14 : 18),
-        ),
-        child: Icon(
-          Icons.favorite_border_rounded,
-          size: compact ? 24 : 30,
-          color: Colors.white,
-        ),
-      ),
+      CareLinkMark(size: compact ? 42 : 54),
       const SizedBox(width: 12),
       Flexible(
         child: FittedBox(

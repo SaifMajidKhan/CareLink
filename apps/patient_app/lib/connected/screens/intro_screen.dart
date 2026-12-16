@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../widgets/carelink_logo.dart';
 
 /// The first-time intro: a short animated splash, then three slides
 /// (scan, reminders, family). Shown once; "Watch the intro again" replays it.
@@ -261,7 +262,9 @@ class _SplashView extends StatelessWidget {
                               width: 92,
                               height: 92,
                               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28)),
-                              child: const Icon(Icons.favorite_rounded, size: 50, color: AppTheme.tealDark),
+                              alignment: Alignment.center,
+                              // The same heart and pulse as the app icon.
+                              child: const CareLinkHeart(size: 58, heart: AppTheme.teal, pulse: Colors.white),
                             ),
                           ),
                         ),

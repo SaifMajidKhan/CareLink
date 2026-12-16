@@ -46,7 +46,7 @@ class PrivacyConsent {
     final data = <String, dynamic>{
       'version': privacyPolicyVersion,
       'research': research,
-      if (userId != null) 'synced': userId,
+      'synced': ?userId,
     };
     try {
       await _storage.write(key: _key, value: jsonEncode(data));
