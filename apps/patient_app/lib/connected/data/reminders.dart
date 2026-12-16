@@ -20,7 +20,8 @@ class Reminders {
     tzdata.initializeTimeZones();
     await _plugin.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        // White heart outline for the status bar (res/drawable-*/ic_notification.png).
+        android: AndroidInitializationSettings('@drawable/ic_notification'),
       ),
       onDidReceiveNotificationResponse: (response) {
         if (response.payload != null) {

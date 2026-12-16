@@ -608,6 +608,21 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
       appBar: AppBar(
         title: const Text('People I care for'),
         actions: [
+          // Always in reach, however long the patient list gets.
+          Padding(
+            padding: const EdgeInsets.only(right: 2),
+            child: FilledButton.icon(
+              key: const ValueKey('caregiver-add-top'),
+              onPressed: _signingOut || _error?.status == 401 ? null : _addPatient,
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                minimumSize: const Size(0, 40),
+              ),
+              icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+              label: const Text('Add'),
+            ),
+          ),
           PopupMenuButton<_CaregiverMenu>(
             key: const ValueKey('caregiver-menu'),
             tooltip: 'More',
@@ -708,13 +723,16 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                   ),
                 ),
             ],
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: _signingOut || _error?.status == 401 ? null : _addPatient,
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              label: const Text('Add a patient'),
-            ),
+            // The large button only guides a new caregiver; after that, Add sits in the top bar.
+            if (connected.isEmpty && pending.isEmpty) ...[
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: _signingOut || _error?.status == 401 ? null : _addPatient,
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                label: const Text('Add a patient'),
+              ),
+            ],
             const SizedBox(height: 10),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,

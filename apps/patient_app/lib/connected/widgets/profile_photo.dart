@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../data/api_client.dart';
+import '../screens/photo_crop_screen.dart';
 
 /// Profile photos, fetched once per version and kept in memory.
 ///
@@ -117,12 +118,17 @@ class _PhotoAvatarState extends State<PhotoAvatar> {
 /// Picks a photo with the camera or gallery. Replaceable in tests.
 typedef PhotoPicker = Future<Uint8List?> Function(ImageSource source);
 
+/// Lets the person zoom and place the photo. Replaceable in tests.
+typedef PhotoCropper = Future<Uint8List?> Function(BuildContext context, Uint8List bytes);
+
+/// Picks a photo large enough to zoom into; the crop screen then saves a
+/// 384 × 384 JPEG of about 20–40 KB.
 Future<Uint8List?> pickSmallPhoto(ImageSource source) async {
   final file = await ImagePicker().pickImage(
     source: source,
-    maxWidth: 512,
-    maxHeight: 512,
-    imageQuality: 80,
+    maxWidth: 1600,
+    maxHeight: 1600,
+    imageQuality: 90,
     preferredCameraDevice: CameraDevice.front,
   );
   return file?.readAsBytes();
@@ -141,6 +147,7 @@ class ProfilePhotoEditor extends StatefulWidget {
     required this.onChanged,
     this.size = 96,
     this.picker = pickSmallPhoto,
+    this.cropper = showPhotoCrop,
   });
 
   final ApiClient api;
@@ -152,6 +159,7 @@ class ProfilePhotoEditor extends StatefulWidget {
   /// Called with the new photo version, or null after removing it.
   final ValueChanged<String?> onChanged;
   final PhotoPicker picker;
+  final PhotoCropper cropper;
 
   @override
   State<ProfilePhotoEditor> createState() => _ProfilePhotoEditorState();
@@ -210,19 +218,23 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
       ),
     );
     if (action == null || !mounted) return;
-    setState(() => _busy = true);
     try {
       if (action == _PhotoAction.remove) {
+        setState(() => _busy = true);
         await ProfilePhotos.remove(widget.api);
         setState(() => _version = null);
         widget.onChanged(null);
         _say('Photo removed.');
         return;
       }
-      final bytes = await widget.picker(
+      final picked = await widget.picker(
         action == _PhotoAction.camera ? ImageSource.camera : ImageSource.gallery,
       );
+      if (picked == null || !mounted) return;
+      // Zoom and place the face in the circle before anything is uploaded.
+      final bytes = await widget.cropper(context, picked);
       if (bytes == null || !mounted) return;
+      setState(() => _busy = true);
       if (bytes.length > ProfilePhotos.maxBytes) {
         _say('That photo is too large. Please choose another.');
         return;

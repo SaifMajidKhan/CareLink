@@ -4,10 +4,12 @@ import 'dart:typed_data';
 import 'package:carelink_patient/connected/data/api_client.dart';
 import 'package:carelink_patient/connected/data/patient_labels.dart';
 import 'package:carelink_patient/connected/screens/caregiver_home_screen.dart';
+import 'package:carelink_patient/connected/screens/photo_crop_screen.dart';
 import 'package:carelink_patient/connected/widgets/profile_photo.dart';
 import 'package:carelink_patient/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 /// A 1×1 PNG, so Image.memory has something real to draw.
 final png = base64Decode(
@@ -77,6 +79,12 @@ void main() {
     expect(find.text('Amina Khan'), findsNWidgets(2));
   });
 
+  testWidgets('Add stays in the top bar once patients are listed', (tester) async {
+    await openHome(tester);
+    expect(find.byKey(const ValueKey('caregiver-add-top')), findsOneWidget);
+    expect(find.text('Add a patient'), findsNothing);
+  });
+
   testWidgets('two patients with the same name show the end of their Patient ID', (tester) async {
     await openHome(tester);
     expect(find.text('Patient ID ends 1111'), findsOneWidget);
@@ -87,6 +95,7 @@ void main() {
   testWidgets('a profile photo is uploaded small and shown at once', (tester) async {
     final api = PeopleApi();
     String? version;
+    var cropped = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
@@ -98,6 +107,10 @@ void main() {
               version: null,
               fallback: const Icon(Icons.person, key: ValueKey('no-photo')),
               picker: (_) async => Uint8List.fromList(png),
+              cropper: (_, bytes) async {
+                cropped++;
+                return bytes;
+              },
               onChanged: (v) => version = v,
             ),
           ),
@@ -110,6 +123,7 @@ void main() {
     expect(find.text('Remove photo'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('photo-gallery')));
     await tester.pumpAndSettle();
+    expect(cropped, 1);
     expect(api.uploads, [base64Encode(png)]);
     expect(version, isNotNull);
     expect(find.byType(Image), findsOneWidget);
@@ -123,5 +137,54 @@ void main() {
       ),
     );
     expect(find.text('AK'), findsOneWidget);
+  });
+
+  test('the cropped photo is saved as a small square JPEG', () {
+    const side = 16;
+    final rgba = Uint8List(side * side * 4);
+    for (var i = 0; i < rgba.length; i += 4) {
+      rgba[i] = 200;
+      rgba[i + 3] = 255;
+    }
+    final jpeg = encodeProfileJpeg((rgba: rgba, width: side, height: side));
+    expect(jpeg.sublist(0, 3), [0xFF, 0xD8, 0xFF]);
+    final back = img.decodeJpg(jpeg)!;
+    expect([back.width, back.height], [side, side]);
+  });
+
+  testWidgets('the crop screen shows the photo in a circle and can be cancelled', (tester) async {
+    Uint8List? result = Uint8List(1);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => result = await showPhotoCrop(context, Uint8List.fromList(png)),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    // Decoding the photo happens outside the test clock.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('photo-crop')), findsOneWidget);
+    expect(find.byKey(const ValueKey('photo-crop-area')), findsOneWidget);
+    expect(find.text('Use photo'), findsOneWidget);
+    // The zoom bar starts at the left; + zooms in, − goes back.
+    expect(find.byKey(const ValueKey('photo-crop-tip')), findsOneWidget);
+    Slider slider() => tester.widget<Slider>(find.byKey(const ValueKey('photo-zoom-slider')));
+    expect(slider().value, 1);
+    await tester.tap(find.byKey(const ValueKey('photo-zoom-in')));
+    await tester.pump();
+    expect(slider().value, 1.5);
+    await tester.tap(find.byKey(const ValueKey('photo-zoom-out')));
+    await tester.pump();
+    expect(slider().value, 1);
+    await tester.tap(find.byKey(const ValueKey('photo-crop-cancel')));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
   });
 }
