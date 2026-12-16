@@ -6,6 +6,7 @@ import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/health_colors.dart';
+import '../widgets/profile_photo.dart';
 import '../widgets/skeleton.dart';
 
 /// The patient's home screen, in order of importance:
@@ -45,9 +46,13 @@ class TodayView extends StatelessWidget {
     this.unavailable = false,
     this.onRetry,
     this.now,
+    this.photo,
   });
 
   final String name;
+
+  /// The patient's own profile photo, if they added one.
+  final PhotoRef? photo;
 
   /// Names of caregivers waiting for approval; tapping opens the care team.
   final List<String> requests;
@@ -138,7 +143,7 @@ class TodayView extends StatelessWidget {
     final attention = _attention();
     final header = Row(
       children: [
-        ProfilePicture(onTap: onProfile),
+        ProfilePicture(onTap: onProfile, photo: photo),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -306,13 +311,14 @@ class TodayView extends StatelessWidget {
 /// The default profile picture: a plain person silhouette, like WhatsApp or
 /// Gmail before a photo is added. Tapping it opens the profile.
 class ProfilePicture extends StatelessWidget {
-  const ProfilePicture({super.key, this.size = 48, this.onTap});
+  const ProfilePicture({super.key, this.size = 48, this.onTap, this.photo});
   final double size;
   final VoidCallback? onTap;
+  final PhotoRef? photo;
 
   @override
   Widget build(BuildContext context) {
-    final picture = Container(
+    final placeholder = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -322,6 +328,10 @@ class ProfilePicture extends StatelessWidget {
       ),
       child: Icon(Icons.person_rounded, color: const Color(0xFF64748B), size: size * 0.6),
     );
+    final ref = photo;
+    final picture = ref == null
+        ? placeholder
+        : PhotoAvatar(api: ref.api, userId: ref.userId, version: ref.version, size: size, fallback: placeholder);
     if (onTap == null) return ExcludeSemantics(child: picture);
     return Semantics(
       button: true,

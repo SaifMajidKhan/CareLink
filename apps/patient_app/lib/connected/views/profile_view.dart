@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../utils/care_format.dart';
 import '../widgets/care_card.dart';
+import '../widgets/profile_photo.dart';
 import 'today_view.dart' show ProfilePicture;
 
 /// The Profile tab: who you are, your care, settings, help and account.
@@ -24,7 +25,11 @@ class ProfileView extends StatelessWidget {
     this.caregivers = const [],
     this.research = false,
     this.onResearch,
+    this.photo,
   });
+
+  /// The patient's profile photo, if they added one.
+  final PhotoRef? photo;
 
   /// "Help improve CareLink": anonymous records for model training.
   final bool research;
@@ -67,7 +72,7 @@ class ProfileView extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  ProfilePicture(size: 60, onTap: onEdit),
+                  ProfilePicture(size: 60, onTap: onEdit, photo: photo),
                   Positioned(
                     right: -2,
                     bottom: -2,

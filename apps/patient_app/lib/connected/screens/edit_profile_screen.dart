@@ -4,15 +4,19 @@ import '../auth/auth_validation.dart';
 import '../data/api_client.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
+import '../widgets/profile_photo.dart';
+import '../views/today_view.dart' show ProfilePicture;
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({
     super.key,
     required this.api,
     required this.profile,
+    this.picker = pickSmallPhoto,
   });
   final ApiClient api;
   final Map<String, dynamic> profile;
+  final PhotoPicker picker;
   @override
   State<EditProfileScreen> createState() => _EditProfileScreenState();
 }
@@ -21,6 +25,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final _form = GlobalKey<FormState>();
   late final TextEditingController _name;
   late String _condition;
+  late String? _photo = widget.profile['photo'] as String?;
   bool _busy = false;
   String? _error;
   @override
@@ -51,7 +56,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         'name': _name.text.trim(),
         'condition': _condition,
       });
-      if (mounted) Navigator.pop(context, Map<String, dynamic>.from(data));
+      if (mounted) Navigator.pop(context, {...Map<String, dynamic>.from(data), 'photo': _photo});
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     } finally {
@@ -69,6 +74,23 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
           children: [
+            Center(
+              child: ProfilePhotoEditor(
+                api: widget.api,
+                userId: '${widget.profile['id'] ?? ''}',
+                version: _photo,
+                picker: widget.picker,
+                fallback: const ProfilePicture(size: 96),
+                onChanged: (version) => setState(() => _photo = version),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Tap the photo to change it. Your approved caregivers see it.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 14),
             CareCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

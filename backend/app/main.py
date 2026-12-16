@@ -10,10 +10,11 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from .database import (database, User, CaregiverProfile, SessionToken, Connection, Record, Audit,
-                       SocialIdentity, SocialFlow)
+                       SocialIdentity, SocialFlow, ProfilePhoto)
 from .schemas import (Registration, Credentials, Profile, CaregiverProfileUpdate, Schedule, StopSchedule,
                       DoseReport, Reading, RequestConnection, Decision, Note, AccountStatus, Assignment,
-                      PrescriptionPhoto, ImportantFlag, ConsentChange, DeleteRequest)
+                      PrescriptionPhoto, ImportantFlag, ConsentChange, DeleteRequest,
+                      PhotoUpload)
 from . import lifecycle
 from .privacy import render_html as privacy_html
 from . import risk as risk_model
@@ -145,8 +146,64 @@ def create_app(url=None):
         s.commit()
         return {'signed_out': True}
 
+    def photo_version(s, user_id):
+        row = s.get(ProfilePhoto, user_id)
+        return row.updated if row else None
+
     @app.get('/me')
-    def me(u=Depends(user)): return public(u)
+    def me(u=Depends(user), s=Depends(db)): return public(u) | {'photo': photo_version(s, u.id)}
+
+    @app.put('/me/photo')
+    def save_photo(data: PhotoUpload, u=Depends(user), s=Depends(db)):
+        """Save a small profile photo. The phone shrinks it to about 512 px first."""
+        try:
+            image = base64.b64decode(data.image_base64, validate=True)
+        except ValueError:
+            raise HTTPException(422, 'The photo could not be opened. Please choose another.')
+        if len(image) > 300_000:
+            raise HTTPException(413, 'The photo is too large. Please choose another.')
+        if image[:3] == b'\xff\xd8\xff':
+            mime = 'image/jpeg'
+        elif image[:8] == b'\x89PNG\r\n\x1a\n':
+            mime = 'image/png'
+        else:
+            raise HTTPException(422, 'Use a JPEG or PNG photo.')
+        row = s.get(ProfilePhoto, u.id)
+        if row is None:
+            row = ProfilePhoto(user_id=u.id, data='', mime=mime, updated='')
+            s.add(row)
+        row.data, row.mime, row.updated = data.image_base64, mime, now()
+        audit(s, u, 'photo.update', u.id)
+        s.commit()
+        return {'photo': row.updated}
+
+    @app.delete('/me/photo')
+    def remove_photo(u=Depends(user), s=Depends(db)):
+        row = s.get(ProfilePhoto, u.id)
+        if row:
+            s.delete(row); audit(s, u, 'photo.remove', u.id); s.commit()
+        return {'photo': None}
+
+    def can_see_photo(s, viewer, owner_id):
+        """Your own photo; a patient you care for (approved); a caregiver who asked or was approved."""
+        if viewer.id == owner_id:
+            return True
+        if viewer.role == 'patient':
+            states = ('active', 'pending')
+            match = (Connection.patient == viewer.id, Connection.caregiver == owner_id)
+        else:
+            states = ('active',)
+            match = (Connection.caregiver == viewer.id, Connection.patient == owner_id)
+        return s.scalar(select(Connection.id).where(*match, Connection.state.in_(states)).limit(1)) is not None
+
+    @app.get('/users/{user_id}/photo')
+    def photo(user_id: str, u=Depends(user), s=Depends(db)):
+        if not can_see_photo(s, u, user_id):
+            raise HTTPException(403, 'No approved connection')
+        row = s.get(ProfilePhoto, user_id)
+        if not row or lifecycle.closure(s, user_id):
+            raise HTTPException(404, 'No photo')
+        return {'image_base64': row.data, 'mime': row.mime, 'photo': row.updated}
 
     @app.put('/me')
     def update_profile(data: Profile, u=Depends(user), s=Depends(db)):
@@ -492,6 +549,9 @@ def create_app(url=None):
                 patient_name=patient_account.name, caregiver_name=caregiver_account.name,
                 caregiver_role=caregiver_account.role,
                 caregiver_clinic_name=(clinic_name or None) if row.state in ('pending', 'active') else None,
+                # Photo versions, only where the other person may see the photo.
+                patient_photo=photo_version(s, row.patient) if row.state == 'active' else None,
+                caregiver_photo=photo_version(s, row.caregiver) if row.state in ('pending', 'active') else None,
             ))
         return result
 

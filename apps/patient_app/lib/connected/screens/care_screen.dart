@@ -211,6 +211,7 @@ class _CareScreenState extends State<CareScreen> {
     onDecline: () => _act(row, 'decline'),
     onRemove: () => _act(row, 'remove'),
     onNotes: () => _notes(row),
+    api: widget.api,
   );
 
   @override

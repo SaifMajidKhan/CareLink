@@ -33,6 +33,7 @@ import '../widgets/connected_dose_card.dart';
 import '../../core/theme/app_theme.dart';
 import '../utils/care_format.dart';
 import '../widgets/heart_refresh.dart';
+import '../widgets/profile_photo.dart';
 
 enum _DoseAction { record, resolveUpload, snooze }
 
@@ -124,6 +125,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       final settings = await store.cached('reminders');
       _remindersEnabled = settings?['data'] == true;
       unawaited(_loadResearch());
+      unawaited(_refreshMe());
       await reminders.initialize();
       await _refresh();
       await reminders.handleLaunch();
@@ -510,6 +512,20 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     }
   }
 
+  /// The latest name, condition and photo version from the server.
+  Future<void> _refreshMe() async {
+    try {
+      final me = await store.api.call('GET', '/me');
+      if (me is Map && me['id'] == store.userId && mounted) {
+        setState(() => _profileData = {..._profileData, ...Map<String, dynamic>.from(me)});
+      }
+    } catch (_) {
+      // Offline: keep the saved profile.
+    }
+  }
+
+  PhotoRef get _photo => PhotoRef(store.api, store.userId, _profileData['photo'] as String?);
+
   Future<void> _editProfile() async {
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
@@ -518,7 +534,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             EditProfileScreen(api: store.api, profile: _profileData),
       ),
     );
-    if (result == null || !mounted) return;
+    // A photo is saved straight away, even when the form is left without saving.
+    if (result == null) {
+      await _refreshMe();
+      return;
+    }
+    if (!mounted) return;
     setState(() => _profileData = result);
     try {
       await widget.onProfileChanged?.call(result);
@@ -898,8 +919,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         onDelete: _deleteAccount,
         research: _research,
         onResearch: _setResearch,
+        photo: _photo,
       ),
       _ => TodayView(
+        photo: _photo,
         requests: [for (final r in _requests) r.$2],
         unavailable: _updated == null && _message != null,
         onRetry: _refresh,

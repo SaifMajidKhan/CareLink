@@ -4,7 +4,7 @@
 /// identical: Google Play checks that the in-app and online policies match.
 library;
 
-const privacyEffectiveDate = "13 December 2026";
+const privacyEffectiveDate = "16 December 2026";
 
 const privacyRoute = '/privacy';
 
@@ -17,6 +17,7 @@ const privacySections = <(String, List<String>)>[
     "Account details: your name, email address and role (patient or caregiver). If you sign in with Google or Facebook, we receive your account identifier, name and email from that provider.",
     "Health records you enter: medicine schedules, reports that a dose was taken or skipped, corrections, blood-pressure and blood-glucose readings, and the condition you choose in your profile.",
     "Care connections: the caregivers you approve, and notes they add for you.",
+    "Profile photo, if you add one. It is made small on your phone before upload and is shown only to you and to the people you are connected with: patients see the photos of caregivers who asked to connect or are approved, and caregivers see the photos of patients who approved them. You can change or remove it at any time.",
   ]),
   ("Prescription photos", [
     "When you scan a prescription, the photo is sent over an encrypted connection to the CareLink server and to the Google Gemini API, which reads the handwriting. CareLink does not store the photo.",
@@ -53,7 +54,7 @@ const privacySections = <(String, List<String>)>[
   ("Keeping and deleting your information", [
     "We keep your information while your account exists.",
     "You can delete your account at any time in the app: Profile → Delete my account (caregivers: My profile → Delete my account). Your account is switched off straight away: you are signed out and your caregivers lose access.",
-    "You then have 30 days to change your mind: sign in and choose Restore account. After 30 days, your account, health records, care connections and privacy choices are permanently deleted from our servers. If you agreed to help improve CareLink, an anonymous copy as described above is kept; untick the box on the delete screen to remove everything.",
+    "You then have 30 days to change your mind: sign in and choose Restore account. After 30 days, your account, health records, profile photo, care connections and privacy choices are permanently deleted from our servers. If you agreed to help improve CareLink, an anonymous copy as described above is kept; untick the box on the delete screen to remove everything.",
     "You can also ask us to delete your account using the contact below. Health Connect data is never stored by us.",
   ]),
   ("Children", [

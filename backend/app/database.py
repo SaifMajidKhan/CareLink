@@ -100,6 +100,14 @@ class AccountClosure(Base):
     purge_after: Mapped[str] = mapped_column(String(40), index=True)
     connections: Mapped[str] = mapped_column(Text, default='[]')   # [[id, previous state], ...]
 
+class ProfilePhoto(Base):
+    """A small profile photo (JPEG or PNG, at most 300 KB), shown to approved connections."""
+    __tablename__ = 'profile_photos'
+    user_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    data: Mapped[str] = mapped_column(Text)          # base64
+    mime: Mapped[str] = mapped_column(String(20))
+    updated: Mapped[str] = mapped_column(String(40))
+
 class ResearchRecord(Base):
     """Anonymous history kept for model training, only for people who agreed.
 

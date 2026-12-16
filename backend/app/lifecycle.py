@@ -12,7 +12,7 @@ import json, os, secrets, uuid
 from datetime import datetime, timedelta, timezone, date
 from sqlalchemy import select, delete, or_
 from .database import (User, CaregiverProfile, SessionToken, SocialIdentity, SocialFlow, Connection,
-                       Record, Audit, Consent, AccountClosure, ResearchRecord)
+                       Record, Audit, Consent, AccountClosure, ResearchRecord, ProfilePhoto)
 
 # Bump this when the privacy policy changes; the app then asks again.
 POLICY_VERSION = '2026-12-13'
@@ -181,6 +181,7 @@ def purge_user(s, user_id: str):
     s.execute(delete(Audit).where(Audit.actor == user_id))
     s.execute(delete(Consent).where(Consent.user_id == user_id))
     s.execute(delete(AccountClosure).where(AccountClosure.user_id == user_id))
+    s.execute(delete(ProfilePhoto).where(ProfilePhoto.user_id == user_id))
     profile = s.get(CaregiverProfile, user_id)
     if profile:
         s.delete(profile)

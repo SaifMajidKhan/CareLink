@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../utils/care_format.dart';
+import '../data/api_client.dart';
 import 'care_card.dart';
+import 'profile_photo.dart';
 
 class CareConnectionCard extends StatelessWidget {
   const CareConnectionCard({
@@ -13,8 +15,12 @@ class CareConnectionCard extends StatelessWidget {
     required this.onDecline,
     required this.onRemove,
     required this.onNotes,
+    this.api,
   });
   final Map connection;
+
+  /// Fetches the caregiver's photo when they have one.
+  final ApiClient? api;
   final bool busy;
   final VoidCallback onApprove, onDecline, onRemove, onNotes;
   @override
@@ -36,14 +42,20 @@ class CareConnectionCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 25,
-                backgroundColor: AppTheme.tealSoft,
-                child: Text(
-                  CareFormat.initials(name),
-                  style: const TextStyle(
-                    color: AppTheme.tealDark,
-                    fontWeight: FontWeight.w700,
+              PhotoAvatar(
+                api: api,
+                userId: '${connection['caregiver']}',
+                version: connection['caregiver_photo'] as String?,
+                size: 50,
+                fallback: CircleAvatar(
+                  radius: 25,
+                  backgroundColor: AppTheme.tealSoft,
+                  child: Text(
+                    CareFormat.initials(name),
+                    style: const TextStyle(
+                      color: AppTheme.tealDark,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../data/patient_labels.dart';
+import 'profile_photo.dart';
 import '../utils/care_format.dart';
 
 const _avatarColors = [
@@ -21,9 +22,13 @@ class PatientAvatar extends StatelessWidget {
     this.label = const PatientLabel(),
     this.size = 44,
     this.waiting = false,
+    this.photo,
   });
 
   final String name;
+
+  /// The patient's photo, shown inside the ring when they have one.
+  final PhotoRef? photo;
   final PatientLabel label;
   final double size;
   final bool waiting;
@@ -42,7 +47,7 @@ class PatientAvatar extends StatelessWidget {
       height: size,
       padding: const EdgeInsets.all(2.5),
       decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ring, width: 2.5)),
-      child: DecoratedBox(
+      child: _withPhoto(DecoratedBox(
         decoration: BoxDecoration(shape: BoxShape.circle, color: waiting ? const Color(0xFFFEF3C7) : bg),
         child: Center(
           child: waiting
@@ -60,8 +65,14 @@ class PatientAvatar extends StatelessWidget {
                   ),
                 ),
         ),
-      ),
+      )),
     );
+  }
+
+  Widget _withPhoto(Widget initials) {
+    final ref = photo;
+    if (ref == null || waiting) return initials;
+    return PhotoAvatar(api: ref.api, userId: ref.userId, version: ref.version, size: size - 10, fallback: initials);
   }
 }
 

@@ -5,6 +5,8 @@ import '../data/api_client.dart';
 import '../widgets/care_card.dart';
 import '../widgets/care_notice.dart';
 import '../widgets/care_save_bar.dart';
+import '../widgets/patient_label.dart';
+import '../widgets/profile_photo.dart';
 import '../widgets/skeleton.dart';
 
 class CaregiverProfileScreen extends StatefulWidget {
@@ -14,7 +16,17 @@ class CaregiverProfileScreen extends StatefulWidget {
     required this.name,
     required this.onRenew,
     this.onDelete,
+    this.userId = '',
+    this.photo,
+    this.onPhotoChanged,
+    this.picker = pickSmallPhoto,
   });
+
+  /// The caregiver's account ID and current photo version.
+  final String userId;
+  final String? photo;
+  final ValueChanged<String?>? onPhotoChanged;
+  final PhotoPicker picker;
 
   final ApiClient api;
   final String name;
@@ -106,8 +118,36 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
           children: [
-            Text(widget.name, style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 12),
+            Row(
+              children: [
+                if (widget.userId.isNotEmpty) ...[
+                  ProfilePhotoEditor(
+                    api: widget.api,
+                    userId: widget.userId,
+                    version: widget.photo,
+                    size: 72,
+                    picker: widget.picker,
+                    fallback: PatientAvatar(name: widget.name, size: 72),
+                    onChanged: (version) => widget.onPhotoChanged?.call(version),
+                  ),
+                  const SizedBox(width: 16),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.name, style: Theme.of(context).textTheme.headlineSmall),
+                      if (widget.userId.isNotEmpty)
+                        Text(
+                          'Tap the photo to change it. Patients you care for see it.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             if (_loading) const CardSkeleton(rows: 1, title: false, leading: false),
             if (_loaded)
               CareCard(

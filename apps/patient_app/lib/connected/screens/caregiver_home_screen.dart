@@ -17,6 +17,7 @@ import 'patient_request_screen.dart';
 import 'privacy_policy_screen.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/heart_refresh.dart';
+import '../widgets/profile_photo.dart';
 
 enum _CaregiverMenu { profile, privacy, signOut }
 
@@ -51,6 +52,13 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   ApiFailure? _error;
   late final PatientLabels _labelStore = widget.labels ?? PatientLabels('${widget.user['id'] ?? 'caregiver'}');
   Map<String, PatientLabel> _labels = {};
+
+  /// The caregiver's own photo version, from the server.
+  String? _myPhoto;
+
+  /// Search across names, private labels and Patient IDs.
+  final _search = TextEditingController();
+  String _query = '';
   String get _name => '${widget.user['name'] ?? 'CareLink caregiver'}';
 
   @override
@@ -67,8 +75,61 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   @override
   void dispose() {
     _alertTimer?.cancel();
+    _search.dispose();
     super.dispose();
   }
+
+  Future<void> _loadMe() async {
+    try {
+      final me = await widget.api.call('GET', '/me');
+      if (me is Map && mounted) setState(() => _myPhoto = me['photo'] as String?);
+    } catch (_) {
+      // The initials are shown instead.
+    }
+  }
+
+  bool _matches(Map<String, dynamic> row) {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final id = PatientCode.fromInput('${row['patient'] ?? ''}') ?? '';
+    final label = _labels[id] ?? const PatientLabel();
+    return [
+      '${row['patient_name'] ?? ''}',
+      label.relation,
+      label.note,
+      id,
+    ].any((value) => value.toLowerCase().contains(q));
+  }
+
+  Widget _searchField(int total) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: TextField(
+      key: const ValueKey('caregiver-search'),
+      controller: _search,
+      onChanged: (value) => setState(() => _query = value),
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: 'Search by name, label or Patient ID',
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: _query.isEmpty
+            ? null
+            : IconButton(
+                key: const ValueKey('caregiver-search-clear'),
+                tooltip: 'Clear search',
+                onPressed: () => setState(() {
+                  _search.clear();
+                  _query = '';
+                }),
+                icon: const Icon(Icons.close_rounded),
+              ),
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: AppTheme.border)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: AppTheme.border)),
+      ),
+    ),
+  );
 
   Future<void> _loadAlerts() async {
     try {
@@ -150,6 +211,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
 
   Future<void> _load() async {
     if (_loading) return;
+    unawaited(_loadMe());
     setState(() {
       _loading = true;
       _error = null;
@@ -223,6 +285,11 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           name: _name,
           onRenew: widget.onRenew,
           onDelete: _deleteAccount,
+          userId: '${widget.user['id'] ?? ''}',
+          photo: _myPhoto,
+          onPhotoChanged: (version) {
+            if (mounted) setState(() => _myPhoto = version);
+          },
         ),
       ),
     );
@@ -314,6 +381,14 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
     final canOpen = status == 'active' && id != null && !_signingOut;
     final label = id == null ? const PatientLabel() : _labels[id] ?? const PatientLabel();
     final text = Theme.of(context).textTheme;
+    // Two people with the same name: show the end of each Patient ID to tell them apart.
+    final sameName = id != null &&
+        _connections
+                .where((r) =>
+                    (r['state'] == 'active' || r['state'] == 'pending') &&
+                    '${r['patient_name'] ?? ''}'.trim().toLowerCase() == name.trim().toLowerCase())
+                .length >
+            1;
     return InkWell(
       onTap: canOpen ? () => _openPatient(id, name) : null,
       onLongPress: id == null || _signingOut ? null : () => _editLabel(id, name),
@@ -321,7 +396,12 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
         padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
         child: Row(
           children: [
-            PatientAvatar(name: name, label: label, waiting: status == 'pending'),
+            PatientAvatar(
+              name: name,
+              label: label,
+              waiting: status == 'pending',
+              photo: PhotoRef(widget.api, '${row['patient'] ?? ''}', row['patient_photo'] as String?),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -337,6 +417,12 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                     const SizedBox(height: 3),
                     LabelTags(label: label),
                   ],
+                  if (sameName)
+                    Text(
+                      'Patient ID ends ${id.substring(id.length - 4)}',
+                      key: ValueKey('patient-id-end-$id'),
+                      style: text.bodySmall?.copyWith(color: AppTheme.ink, fontWeight: FontWeight.w600),
+                    ),
                   const SizedBox(height: 2),
                   Text(
                     switch (status) {
@@ -425,15 +511,46 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Hello, ${_name.trim().split(' ').first}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: text.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
-          ),
-          Text(
-            CareFormat.longDate(DateTime.now()),
-            style: text.bodySmall?.copyWith(color: const Color(0xFFCCFBF1)),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Hello, ${_name.trim().split(' ').first}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      CareFormat.longDate(DateTime.now()),
+                      style: text.bodySmall?.copyWith(color: const Color(0xFFCCFBF1)),
+                    ),
+                  ],
+                ),
+              ),
+              Semantics(
+                button: true,
+                label: 'Open your profile',
+                child: InkWell(
+                  key: const ValueKey('caregiver-my-photo'),
+                  customBorder: const CircleBorder(),
+                  onTap: _signingOut ? null : _openProfile,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                    child: PhotoAvatar(
+                      api: widget.api,
+                      userId: '${widget.user['id'] ?? ''}',
+                      version: _myPhoto,
+                      size: 44,
+                      fallback: PatientAvatar(name: _name, size: 44),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 14),
           Row(
@@ -484,6 +601,9 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
     final past = _connections
         .where((row) => row['state'] != 'active' && row['state'] != 'pending')
         .toList();
+    final searching = _query.trim().isNotEmpty;
+    final foundConnected = connected.where(_matches).toList();
+    final foundPending = pending.where(_matches).toList();
     return Scaffold(
       appBar: AppBar(
         title: const Text('People I care for'),
@@ -518,6 +638,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
           children: [
             _summary(connected.length, pending.length),
+            if (connected.length + pending.length > 0) _searchField(connected.length + pending.length),
             if (_alerts.isNotEmpty) ...[
               const SizedBox(height: 12),
               _alertsCard(),
@@ -545,11 +666,26 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                 ),
               ),
             ] else if (!_loading || _connections.isNotEmpty) ...[
-              _heading('People you look after (${connected.length})'),
-              if (connected.isEmpty) _emptyPeople() else _list(connected),
-              if (pending.isNotEmpty) ...[
-                _heading('Pending requests (${pending.length})'),
-                _list(pending),
+              if (searching && foundConnected.isEmpty && foundPending.isEmpty) ...[
+                const SizedBox(height: 16),
+                CareCard(
+                  key: const ValueKey('caregiver-search-empty'),
+                  padding: const EdgeInsets.all(18),
+                  child: Text(
+                    'No one matches "${_query.trim()}". Try a name, a label like Father, or a Patient ID.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.muted),
+                  ),
+                ),
+              ] else ...[
+                _heading(searching
+                    ? 'People you look after (${foundConnected.length} of ${connected.length})'
+                    : 'People you look after (${connected.length})'),
+                if (connected.isEmpty) _emptyPeople() else if (foundConnected.isNotEmpty) _list(foundConnected),
+                if (foundPending.isNotEmpty) ...[
+                  _heading('Pending requests (${foundPending.length})'),
+                  _list(foundPending),
+                ],
               ],
               if (connected.isNotEmpty)
                 Padding(
@@ -559,7 +695,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
                   ),
                 ),
-              if (past.isNotEmpty)
+              if (past.isNotEmpty && !searching)
                 Theme(
                   data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
                   child: ExpansionTile(

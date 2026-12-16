@@ -149,3 +149,8 @@ class DeleteRequest(BaseModel):
     confirm: str = Field(max_length=20)
     # Optional last-minute choice on the delete screen: keep an anonymous copy?
     keep_anonymous: bool | None = None
+
+
+class PhotoUpload(BaseModel):
+    """A profile photo, already made small on the phone."""
+    image_base64: str = Field(min_length=100, max_length=420_000)
