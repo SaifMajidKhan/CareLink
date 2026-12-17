@@ -43,6 +43,9 @@ def clean_configuration(monkeypatch):
         "GOOGLE_CLIENT_ID",
         "GOOGLE_CLIENT_SECRET",
         "GOOGLE_NATIVE_CLIENT_IDS",
+        "FACEBOOK_APP_ID",
+        "FACEBOOK_APP_SECRET",
+        "FACEBOOK_GRAPH_VERSION",
         "PUBLIC_API_URL",
         "RENDER_EXTERNAL_URL",
     ):

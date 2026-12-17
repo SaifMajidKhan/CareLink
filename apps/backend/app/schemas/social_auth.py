@@ -60,3 +60,12 @@ class GoogleNativeRequest(BaseModel):
         max_length=16384,
         repr=False,
     )
+
+class FacebookNativeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    access_token: SecretStr = Field(
+        min_length=20,
+        max_length=16384,
+        repr=False,
+    )

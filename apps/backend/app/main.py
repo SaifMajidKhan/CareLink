@@ -23,6 +23,7 @@ from app.core.validation_errors import (
 )
 from app.core.access_logging import (
     configure_access_logging,
+    configure_outbound_http_logging,
 )
 from app.core.openapi import configure_openapi
 
@@ -36,6 +37,7 @@ app = FastAPI(
 )
 
 configure_access_logging()
+configure_outbound_http_logging()
 
 configure_cors(app)
 

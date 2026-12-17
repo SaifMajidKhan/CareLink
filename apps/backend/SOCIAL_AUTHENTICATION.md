@@ -197,3 +197,256 @@ Native ID tokens remain bearer credentials that may be replayed while valid. Nat
 Browser authentication may create a verified patient account before the client completes the final handoff exchange.
 
 Local automated acceptance does not establish production readiness or complete frontend integration.
+
+
+---
+
+## 12. Facebook Authentication
+
+CareLink supports classic Facebook Login through
+browser-based OAuth and native access-token authentication.
+
+Both authentication methods reuse the existing social
+identity, patient account resolution, authentication
+session and refresh-token infrastructure.
+
+### Provider Configuration
+
+| Variable | Purpose |
+|---|---|
+| FACEBOOK_APP_ID | Trusted Meta application identifier |
+| FACEBOOK_APP_SECRET | Confidential application secret |
+| FACEBOOK_GRAPH_VERSION | Configured Graph API version |
+| PUBLIC_API_URL | Public HTTPS backend origin for browser callbacks |
+
+RENDER_EXTERNAL_URL may be used as the public origin
+fallback.
+
+Native authentication does not require a public callback
+URL. Browser authentication requires a valid HTTPS origin.
+
+Provider credentials must remain outside version control.
+
+### Facebook Browser Authentication
+
+1. The client generates a PKCE verifier and challenge.
+2. The backend creates a persistent authentication flow.
+3. The backend returns a Facebook authorization URL.
+4. The patient authenticates with Facebook.
+5. Facebook redirects to the backend callback.
+6. The backend validates and claims the authentication state.
+7. The authorization code is exchanged for an access token.
+8. The access token and associated profile are verified.
+9. The patient account is resolved or created.
+10. A short-lived, single-use handoff code is generated.
+11. The client exchanges the handoff using its PKCE verifier.
+12. CareLink issues its own authenticated session.
+
+Facebook browser authentication uses the existing CareLink
+state and PKCE-protected handoff mechanisms.
+
+Google-specific provider nonce and provider-side PKCE
+parameters are not assumed to be supported by Facebook.
+
+### Facebook Native Authentication
+
+Endpoint:
+
+POST /auth/social/facebook/native
+
+Request:
+
+```json
+{
+    "access_token": "<facebook-user-access-token>"
+}
+```
+
+The backend validates the provider access token before
+resolving the patient account and issuing CareLink
+authentication credentials.
+
+The response follows the existing UnifiedTokenResponse
+contract.
+
+Client-supplied identity information and role selection
+are not accepted.
+
+### Facebook Identity Verification
+
+The backend performs the following checks:
+
+- Access token format and length.
+- Graph API token validity.
+- Trusted Facebook application identifier.
+- USER token type.
+- Provider user identifier.
+- Token expiration.
+- Data access expiration.
+- Profile identifier consistency.
+- Valid profile email address.
+
+The Graph API profile request includes an HMAC-SHA256
+appsecret_proof derived from the access token and
+application secret.
+
+Facebook identity verification uses the provider subject
+as the stable identity identifier.
+
+The provider email is not treated as proof of ownership
+of an existing CareLink account.
+
+Automatic account linking through matching email addresses
+is prohibited.
+
+### Account Continuity
+
+Facebook browser and native authentication resolve the
+same CareLink patient account when the verified provider
+subject is identical.
+
+Separate successful authentication attempts create
+independent CareLink sessions.
+
+Inactive accounts and non-patient roles are rejected
+through the existing shared authentication policies.
+
+---
+
+## 13. Unified Social Authentication API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /auth/providers | Provider availability |
+| POST | /auth/social/{provider}/start | Start browser authentication |
+| GET | /auth/social/{provider}/callback | Process provider callback |
+| POST | /auth/social/exchange | Exchange one-time handoff |
+| POST | /auth/social/google/native | Google native authentication |
+| POST | /auth/social/facebook/native | Facebook native authentication |
+
+Supported providers:
+
+- Google.
+- Facebook.
+
+Browser and native provider availability are evaluated
+independently.
+
+The complete backend OpenAPI inventory contains 38
+operations, comprising 13 public and 25 protected
+operations.
+
+### Native Authentication Errors
+
+| Status | Meaning |
+|---|---|
+| 401 | Invalid provider identity |
+| 403 | Account unavailable or unauthorized role |
+| 409 | Existing email conflict |
+| 422 | Invalid request structure |
+| 503 | Provider unavailable |
+
+Provider error details and confidential credentials are
+not returned to clients.
+
+---
+
+## 14. Outbound HTTP Logging Security
+
+HTTP logging configuration is centralized in:
+
+app/core/access_logging.py
+
+Application initialization configures both incoming
+Uvicorn access logging and outbound HTTP logging.
+
+Routine HTTPX request logging and HTTPCore debug logging
+are suppressed by configuring their logging levels to
+WARNING.
+
+This reduces the risk of exposing sensitive OAuth query
+parameters through standard application logs.
+
+External proxies, monitoring services, custom loggers and
+deployment-specific logging configurations require
+independent verification.
+
+---
+
+## 15. Facebook Local Acceptance Results
+
+Verification date: 17 December 2026.
+
+| Verification | Result |
+|---|---|
+| Facebook configuration | 26 passed |
+| Facebook token verification | 67 passed |
+| Facebook native API | 23 passed |
+| Facebook browser service | 33 passed |
+| Facebook end-to-end pipeline | 12 passed |
+| API security and compatibility | 159 passed |
+| Incoming and outbound HTTP logging | 11 passed |
+| Combined social authentication regression | 815 passed |
+| Complete backend regression | 2113 passed |
+
+Complete regression duration: 139.30 seconds.
+
+The test categories overlap and must not be added
+together as independent test totals.
+
+Additional verification:
+
+- Python compilation completed successfully.
+- No broken package requirements.
+- Git diff validation passed.
+- Current Alembic revision: 239dc8dc03e2.
+- Current revision matches the migration head.
+- No new upgrade operations detected.
+- No additional database migration required.
+
+PostgreSQL test database cleanup:
+
+| Table | Remaining records |
+|---|---|
+| users | 0 |
+| social_identities | 0 |
+| social_flows | 0 |
+| auth_sessions | 0 |
+| auth_refresh_tokens | 0 |
+
+The Facebook end-to-end tests exercise the actual
+backend authentication pipeline using simulated external
+Graph API responses.
+
+These results establish local functional and security
+acceptance, not live Meta provider acceptance.
+
+---
+
+## 16. Remaining Social Authentication Considerations
+
+The following remain outside the current local
+acceptance milestone:
+
+- Live Google and Facebook provider verification.
+- Production provider credentials and configuration.
+- Supported Graph API version selection.
+- Flutter native SDK compatibility.
+- Mobile deep-link verification.
+- Facebook Limited Login token support.
+- Facebook accounts without profile email addresses.
+- Provider tokens without positive expiration timestamps.
+- Authentication rate limiting.
+- Expired authentication flow cleanup.
+- Concurrent first-time social account creation review.
+- Account deletion and authentication lock-order review.
+- Deployment-specific credential logging verification.
+
+Native provider bearer tokens may remain reusable until
+provider expiration or revocation.
+
+Facebook provider error classification may require
+refinement using actual provider error responses.
+
+No claim of production readiness or regulatory compliance
+is made by this local acceptance milestone.

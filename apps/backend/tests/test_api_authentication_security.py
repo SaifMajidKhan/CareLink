@@ -87,6 +87,7 @@ PUBLIC_OPERATIONS = {
     ("GET", "/auth/social/{provider}/callback"),
     ("POST", "/auth/social/exchange"),
     ("POST", "/auth/social/google/native"),
+    ("POST", "/auth/social/facebook/native"),
 }
 
 
@@ -117,7 +118,7 @@ def test_openapi_security_contract():
 
     assert public == PUBLIC_OPERATIONS
     assert len(protected) == 25
-    assert len(public | protected) == 37
+    assert len(public | protected) == 38
 
     assert {
         "type": "http",

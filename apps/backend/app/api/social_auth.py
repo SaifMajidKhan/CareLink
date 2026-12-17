@@ -19,6 +19,8 @@ from app.core.social_config import (
     SocialProviderUnavailableError,
     get_google_browser_config,
     get_google_native_config,
+    get_facebook_config,
+    get_facebook_browser_config,
 )
 
 from app.core.social_identity import (
@@ -36,6 +38,7 @@ from app.schemas.social_auth import (
     SocialStartResponse,
     SocialExchangeRequest,
     GoogleNativeRequest,
+    FacebookNativeRequest,
 )
 
 from app.schemas.user import UnifiedTokenResponse
@@ -53,6 +56,15 @@ from app.services.social_auth_service import (
 
 from app.services.google_auth_service import (
     verify_native_google_identity,
+)
+
+from app.services.facebook_browser_service import (
+    build_facebook_authorization_url,
+    exchange_facebook_authorization_code,
+)
+
+from app.services.facebook_auth_service import (
+    verify_facebook_identity,
 )
 
 from app.services.social_flow_service import (
@@ -170,14 +182,30 @@ def get_social_providers(
     except SocialProviderUnavailableError:
         google_native_available = False
 
+    try:
+        get_facebook_browser_config()
+
+        facebook_available = True
+
+    except SocialProviderUnavailableError:
+        facebook_available = False
+
+    try:
+        get_facebook_config()
+
+        facebook_native_available = True
+
+    except SocialProviderUnavailableError:
+        facebook_native_available = False
+
     return SocialProvidersResponse(
         google=SocialProviderStatus(
             available=google_available,
             native_available=google_native_available,
         ),
         facebook=SocialProviderStatus(
-            available=False,
-            native_available=False,
+            available=facebook_available,
+            native_available=facebook_native_available,
         ),
     )
 
@@ -200,27 +228,38 @@ def start_provider_authentication(
             "Unknown authentication provider",
         )
 
-    if provider != "google":
-        raise social_error(
-            503,
-            "Authentication provider unavailable",
-        )
-
     try:
-        config = get_google_browser_config()
+        if provider == "google":
+            config = get_google_browser_config()
 
-        flow = start_social_flow(
-            db,
-            provider,
-            data.code_challenge,
-        )
-
-        authorization_url = (
-            build_google_authorization_url(
-                config,
-                flow,
+            flow = start_social_flow(
+                db,
+                provider,
+                data.code_challenge,
             )
-        )
+
+            authorization_url = (
+                build_google_authorization_url(
+                    config,
+                    flow,
+                )
+            )
+
+        else:
+            config = get_facebook_browser_config()
+
+            flow = start_social_flow(
+                db,
+                provider,
+                data.code_challenge,
+            )
+
+            authorization_url = (
+                build_facebook_authorization_url(
+                    config,
+                    flow,
+                )
+            )
 
     except SocialProviderUnavailableError:
         raise social_error(
@@ -270,12 +309,6 @@ def provider_authentication_callback(
             "Unknown authentication provider",
         )
 
-    if provider != "google":
-        raise social_error(
-            503,
-            "Authentication provider unavailable",
-        )
-
     if not is_valid_social_token(state):
         raise social_error(
             400,
@@ -316,15 +349,27 @@ def provider_authentication_callback(
         )
 
     try:
-        config = get_google_browser_config()
+        if provider == "google":
+            config = get_google_browser_config()
 
-        identity = (
-            exchange_google_authorization_code(
-                config,
-                flow,
-                code,
+            identity = (
+                exchange_google_authorization_code(
+                    config,
+                    flow,
+                    code,
+                )
             )
-        )
+
+        else:
+            config = get_facebook_browser_config()
+
+            identity = (
+                exchange_facebook_authorization_code(
+                    config,
+                    flow,
+                    code,
+                )
+            )
 
         handoff = complete_social_flow(
             db,
@@ -438,6 +483,54 @@ def authenticate_google_native(
         raise social_error(
             401,
             "Invalid Google identity",
+        ) from None
+
+    return result.to_response()
+
+
+@router.post(
+    "/social/facebook/native",
+    response_model=UnifiedTokenResponse,
+)
+def authenticate_facebook_native(
+    data: FacebookNativeRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    apply_private_headers(response)
+
+    try:
+        identity = verify_facebook_identity(
+            data.access_token.get_secret_value()
+        )
+
+        result = authenticate_native_patient(
+            db,
+            identity,
+        )
+
+    except SocialProviderUnavailableError:
+        raise social_error(
+            503,
+            "Authentication provider unavailable",
+        ) from None
+
+    except SocialAccountConflictError:
+        raise social_error(
+            409,
+            "email_in_use",
+        ) from None
+
+    except SocialAccountUnavailableError:
+        raise social_error(
+            403,
+            "account_unavailable",
+        ) from None
+
+    except InvalidSocialIdentityError:
+        raise social_error(
+            401,
+            "Invalid Facebook identity",
         ) from None
 
     return result.to_response()

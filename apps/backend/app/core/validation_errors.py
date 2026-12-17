@@ -18,6 +18,7 @@ SAFE_LOCATION_NAMES = frozenset({
     "refresh_token",
     "provider",
     "id_token",
+    "access_token",
     "state",
     "code",
     "code_challenge",

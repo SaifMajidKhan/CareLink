@@ -46,3 +46,14 @@ def configure_access_logging() -> None:
         logger.addFilter(
             QueryStringRedactionFilter()
         )
+
+def configure_outbound_http_logging() -> None:
+    """Suppress routine outbound HTTP credential logging."""
+
+    logging.getLogger("httpx").setLevel(
+        logging.WARNING
+    )
+
+    logging.getLogger("httpcore").setLevel(
+        logging.WARNING
+    )

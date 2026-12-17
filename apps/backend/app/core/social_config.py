@@ -1,4 +1,4 @@
-
+import re
 import os
 
 from dataclasses import dataclass, field
@@ -175,4 +175,88 @@ def get_google_native_config() -> GoogleNativeConfig:
     return GoogleNativeConfig(
         client_id=client_id,
         authorized_parties=authorized_parties,
+    )
+
+@dataclass(frozen=True)
+class FacebookConfig:
+    app_id: str
+    app_secret: str = field(repr=False)
+    graph_version: str
+
+    @property
+    def graph_base_url(self) -> str:
+        return (
+            "https://graph.facebook.com/"
+            f"{self.graph_version}"
+        )
+
+
+@dataclass(frozen=True)
+class FacebookBrowserConfig:
+    provider: FacebookConfig
+    redirect_uri: str
+
+
+def get_facebook_config() -> FacebookConfig:
+    """Load trusted Facebook provider settings."""
+
+    app_id = os.getenv(
+        "FACEBOOK_APP_ID", ""
+    ).strip()
+
+    app_secret = os.getenv(
+        "FACEBOOK_APP_SECRET", ""
+    ).strip()
+
+    graph_version = os.getenv(
+        "FACEBOOK_GRAPH_VERSION", ""
+    ).strip()
+
+    if (
+        not app_id
+        or not app_secret
+        or not graph_version
+    ):
+        raise SocialProviderUnavailableError(
+            "Facebook authentication is not configured"
+        )
+
+    if (
+        re.fullmatch(r"[0-9]{1,32}", app_id)
+        is None
+        or len(app_secret) > 512
+        or "|" in app_secret
+        or any(
+            character.isspace()
+            for character in app_secret
+        )
+        or re.fullmatch(
+            r"v[1-9][0-9]{0,2}\.[0-9]{1,2}",
+            graph_version,
+        ) is None
+    ):
+        raise SocialProviderUnavailableError(
+            "Facebook authentication configuration is invalid"
+        )
+
+    return FacebookConfig(
+        app_id=app_id,
+        app_secret=app_secret,
+        graph_version=graph_version,
+    )
+
+
+def get_facebook_browser_config() -> FacebookBrowserConfig:
+    """Load Facebook browser OAuth settings."""
+
+    provider = get_facebook_config()
+
+    public_url = get_public_api_url()
+
+    return FacebookBrowserConfig(
+        provider=provider,
+        redirect_uri=(
+            f"{public_url}"
+            "/auth/social/facebook/callback"
+        ),
     )
