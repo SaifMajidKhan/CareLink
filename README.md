@@ -1,12 +1,74 @@
+<p align="center">
+  <img src="Docs/readme/banner.png" alt="CareLink: medicines on time, family in the loop" width="100%">
+</p>
+
+<p align="center">
+  <img alt="Flutter" src="https://img.shields.io/badge/Flutter-3.47-02569B?logo=flutter&logoColor=white">
+  <img alt="Dart" src="https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart&logoColor=white">
+  <img alt="Android" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.162-009688?logo=fastapi&logoColor=white">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white">
+  <img alt="PostgreSQL on Neon" src="https://img.shields.io/badge/PostgreSQL-Neon-4169E1?logo=postgresql&logoColor=white">
+  <img alt="Render" src="https://img.shields.io/badge/Hosted%20on-Render-46E3B7?logo=render&logoColor=black">
+  <img alt="Gemini" src="https://img.shields.io/badge/Prescription%20reading-Gemini-8E75B2?logo=googlegemini&logoColor=white">
+  <img alt="Health Connect" src="https://img.shields.io/badge/Health%20Connect-read%20only-4285F4?logo=google&logoColor=white">
+  <img alt="scikit-learn" src="https://img.shields.io/badge/ML-scikit--learn-F7931E?logo=scikitlearn&logoColor=white">
+</p>
+
 # CareLink
 
 CareLink is our approved BSCS Final Year Project: a medication-reporting and care-coordination app for people managing hypertension or diabetes.
 
-**Progress updated: 13 December 2026.** Since 8 December: a first-launch privacy screen with a separate **Help improve CareLink** setting, 30-day account deletion with restore, a redesigned caregiver side with private patient labels, loading skeletons and heart pull-to-refresh on every page, stronger password rules, a prompt when someone signs in with the other role's account, and release signing under the permanent package name `com.salo.carelink`.
+**Patients** get medicine reminders, record each dose with one tap, scan a prescription to add medicines, and track blood pressure and sugar. **Caregivers** (family, carers, nurses) follow only the patients who approve them, see their doses and readings, and get an alert when an important medicine is missed.
+
+> **Status, 16 December 2026: the Android app is complete for this phase.** It is signed for release (`com.salo.carelink`), runs against the live API on Render with data in Neon PostgreSQL, and is available to testers through Google Play internal testing.
+
+## App screenshots
+
+Fictional demo accounts (Ayesha, a patient, and Bilal, her caregiver). No real patient data.
+
+<table>
+  <tr>
+    <td align="center"><img src="Docs/readme/screen-today.png" width="230" alt="Today screen"><br><b>Today</b><br>Next dose, one-tap “I took it”</td>
+    <td align="center"><img src="Docs/readme/screen-scan.png" width="230" alt="Prescription scanner"><br><b>Scan a prescription</b><br>Medicines read from a photo</td>
+    <td align="center"><img src="Docs/readme/screen-health.png" width="230" alt="Health screen"><br><b>Health</b><br>Blood pressure, sugar, steps</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="Docs/readme/screen-history.png" width="230" alt="History screen"><br><b>History</b><br>Taken, skipped or not recorded</td>
+    <td align="center"><img src="Docs/readme/screen-reports.png" width="230" alt="Reports screen"><br><b>Reports</b><br>7 and 30 days, PDF for the doctor</td>
+    <td align="center"><img src="Docs/readme/screen-caregiver.png" width="230" alt="Caregiver home"><br><b>Caregiver</b><br>Approved patients, search, alerts</td>
+  </tr>
+</table>
+
+## Technology
+
+| Layer | Technology |
+| --- | --- |
+| Mobile app | Flutter 3.47 / Dart 3.13, Material 3, Android 8.0+ (`com.salo.carelink`) |
+| On the phone | SQLite cache and upload queue (sqflite), encrypted secure storage, local notifications, CameraX scanner, Health Connect (read only), PDF reports |
+| Sign-in | Email and password (scrypt hashes), native Google and Facebook sign-in verified on the server, hashed session tokens |
+| Backend API | Python, FastAPI, SQLAlchemy, Pydantic, deployed on Render (Oregon) |
+| Database | Neon serverless PostgreSQL (US East, Ohio) |
+| Prescription reading | Google Gemini vision model, two readings compared, drug-list matching, Urdu and English dose directions |
+| Machine learning | scikit-learn logistic regression trained on synthetic adherence data (Google Colab), served as an experimental risk estimate |
+| Web portal | Angular (separate team member's workstream) |
+| Privacy pages | Privacy policy and account deletion pages on Blogger |
+
+## How it fits together
+
+```
+Android app (Flutter) ──HTTPS──▶ CareLink API (FastAPI on Render) ──▶ Neon PostgreSQL
+        │                                  │
+        │                                  └──▶ Gemini (prescription photos, not stored)
+        └── Health Connect data stays on the phone
+Web portal (Angular) ──HTTPS──▶ same API, same accounts
+```
+
+**Progress updated: 16 December 2026.** Since 13 December: profile photos for patients and caregivers, with a crop screen (zoom slider and − / + buttons) before upload; caregiver search by name, label or Patient ID; the end of the Patient ID shown when two patients share a name; an **Add** button in the caregiver top bar; a new CareLink app icon, notification icon and matching in-app logo; demo review accounts; and a Google Play store listing with an internal testing release. Between 8 and 13 December: a first-launch privacy screen with a separate **Help improve CareLink** setting, 30-day account deletion with restore, a redesigned caregiver side with private patient labels, loading skeletons and heart pull-to-refresh on every page, stronger password rules, a prompt when someone signs in with the other role's account, and release signing under the permanent package name `com.salo.carelink`.
 
 The Flutter Android app includes medication schedules, dose reports, history, health readings, profiles and offline reporting. The same app now has a caregiver mode for scanning a patient’s QR code or entering their ID and requesting access. The patient decides whether to approve the request. Patients can photograph a prescription; the app reads it into editable drafts and adds only the medicines the patient confirms. A Reports screen shows 7- and 30-day dose and reading trends, and Activity & vitals reads steps, heart rate, blood pressure and glucose from the phone's health apps through Health Connect, with the patient's permission. The FastAPI backend is hosted on Render (US, Oregon) and stores records in Neon PostgreSQL (US East, Ohio). A separate model was trained on synthetic data, with its Colab notebook and results saved in this repository.
 
-The project is a working development prototype. Final device acceptance, complete social-login walkthroughs, production release preparation and useful real-world AI prediction remain open.
+The app work for this phase is complete. Remaining work is outside the app: linking the web portal and the Analytics API to the live backend, public Play Store release (which needs an organization developer account for medical apps), and useful real-world AI prediction.
 
 ## Progress at a glance
 
@@ -26,7 +88,9 @@ The project is a working development prototype. Final device acceptance, complet
 | Web portal | Separate team member's workstream; its completion is not claimed by this app/backend checkpoint |
 | Privacy and deletion | First-launch Agree/Decline screen, **Help improve CareLink** switch (Profile), consent history on the server, 30-day account deletion with restore, anonymous training records only with agreement |
 | Analytics backend | `saif-backend` linked as a separate Analytics API through the core API's sign-in; kit and guide prepared, deployment pending |
-| Release | Release signing with a private upload key; package `com.salo.carelink`; first Play Console upload pending |
+| Profile photos | Patients and caregivers add a photo (camera or gallery), crop and zoom it, and it is saved as a small JPEG (about 20–40 KB); shown only to connected people |
+| Caregiver tools | Search by name, private label or Patient ID; Patient ID ending shown for same names; Add patient always in the top bar |
+| Release | Signed app bundle (`com.salo.carelink`, version 1.0.0) live in **Google Play internal testing**; store listing, Data safety, health declarations and content rating completed. Public release needs an organization developer account, which Google requires for medical apps |
 
 ## Android app: implemented features
 
@@ -222,7 +286,8 @@ The table includes the latest mobile checks and earlier backend and deployment c
 | --- | --- |
 | Flutter static analysis | No issues found (8 December 2026) |
 | Flutter automated tests | **60 passed** (8 December 2026), after removing 13 tests that only covered the retired local-only prototype and adding 3 Today-screen tests |
-| Backend automated tests (latest) | **104 passed** (13 December 2026), including consent history, 30-day deletion and restore, anonymous research copies and the training export |
+| Backend automated tests (latest) | **108 passed** (16 December 2026), adding profile-photo upload, size limits and who can see a photo |
+| Backend automated tests | **104 passed** (13 December 2026), including consent history, 30-day deletion and restore, anonymous research copies and the training export |
 | Backend automated tests | **69 passed** with `opentelemetry-api` 1.45.3, using isolated test databases (8 December 2026), including 19 prescription-reading tests |
 | Reports and Activity tests | **17 passed** (8 December 2026): report calculations, Reports screen, Health Connect screen with a fake source, and small-phone/large-text layouts |
 | Android build with Health Connect | App builds and runs on the emulator with compileSdk 37, minimum Android 8 and `FlutterFragmentActivity` (8 December 2026) |
@@ -270,7 +335,7 @@ The earlier local-only Flutter prototype (`lib/features/`, `lib/app.dart`, `lib/
 7. **Doctor profile:** decide the doctor role's permissions, then add the hospital/clinic and show it with the doctor's name in care requests.
 8. **Health Connect on a real phone:** connect a phone with Samsung Health or Mi Fitness and check steps, heart rate and source names.
 9. **Prescription scanning accuracy:** measure accuracy on 20–30 fictional prescriptions (names, strengths and times read correctly), and extend the drug list with Pakistan's DRAP registered-drug list.
-10. **Prepare production features and release:** email ownership checks/password recovery, authenticated provider linking if required, durable abuse controls, versioned schema migrations/backup procedures, encrypted phone databases, release signing and Play Console testing.
+10. **Prepare production features and public release:** email ownership checks/password recovery, authenticated provider linking if required, durable abuse controls, versioned schema migrations/backup procedures, encrypted phone databases, and an organization developer account (registered organization and D-U-N-S number) for the public Play Store release.
 
 CareLink currently records reports and supports coordination. It does not diagnose, prescribe or recommend treatment changes.
 
