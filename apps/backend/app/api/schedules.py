@@ -9,6 +9,7 @@ from app.models import User
 from app.schemas.schedule import ScheduleCreate, ScheduleRead
 from app.services.schedule_service import (
     InactiveMedicationError,
+    GroupedMedicationError,
     InvalidScheduleDatesError,
     create_schedule,
     list_medication_schedules,
@@ -35,6 +36,12 @@ def add_schedule(
         schedule = create_schedule(
             db, patient.id, medication_id, data
         )
+    except GroupedMedicationError:
+        raise HTTPException(
+            status_code=409,
+            detail="Use grouped schedule management for this medication",
+        )
+
     except InactiveMedicationError:
         raise HTTPException(
             status_code=409,

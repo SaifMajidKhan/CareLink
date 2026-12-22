@@ -9,6 +9,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    false,
     Index,
     JSON,
     String,
@@ -200,7 +201,28 @@ class Medication(Base):
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     name: Mapped[str] = mapped_column(String(150), nullable=False)
-    dosage: Mapped[str] = mapped_column(String(100), nullable=False)
+    dosage: Mapped[str] = mapped_column(String(300), nullable=False)
+
+    is_grouped_schedule: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=false(),
+        nullable=False,
+    )
+
+    is_important: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=false(),
+        nullable=False,
+    )
+
+    group_version: Mapped[int] = mapped_column(
+        Integer,
+        default=1,
+        server_default="1",
+        nullable=False,
+    )
     condition: Mapped[str | None] = mapped_column(
         String(100), nullable=True
     )
@@ -237,6 +259,12 @@ class MedicationSchedule(Base):
         ForeignKey("medications.id", ondelete="CASCADE"), nullable=False
     )
     scheduled_time: Mapped[time] = mapped_column(Time, nullable=False)
+    timezone_name: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="UTC",
+        server_default="UTC",
+    )
     days_of_week: Mapped[list[int]] = mapped_column(
         JSON, default=list, nullable=False
     )
@@ -256,6 +284,13 @@ class MedicationSchedule(Base):
     adherence_events: Mapped[list["AdherenceEvent"]] = relationship(
         back_populates="schedule",
         cascade="all, delete-orphan",
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "timezone_name IN ('UTC', 'Asia/Karachi')",
+            name="timezone_name",
+        ),
     )
 
 

@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.schedule_time import ScheduleTimezone
+
 
 class ScheduleCreate(BaseModel):
     """Data required to create a medication schedule."""
@@ -10,6 +12,7 @@ class ScheduleCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     scheduled_time: time
+    timezone_name: ScheduleTimezone = "UTC"
     days_of_week: list[int] = Field(default_factory=list)
     start_date: date
     end_date: date | None = None
@@ -49,6 +52,7 @@ class ScheduleRead(BaseModel):
     id: UUID
     medication_id: UUID
     scheduled_time: time
+    timezone_name: ScheduleTimezone = "UTC"
     days_of_week: list[int]
     start_date: date
     end_date: date | None

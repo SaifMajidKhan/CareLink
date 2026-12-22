@@ -5,6 +5,7 @@ from app.api.social_auth import (
     router as social_auth_router,
 )
 from app.api.medications import router as medications_router
+from app.api.grouped_schedules import router as grouped_schedules_router
 from app.api.schedules import router as schedules_router
 from app.api.adherence import router as adherence_router
 from app.api.analytics import router as analytics_router
@@ -54,6 +55,7 @@ app.include_router(auth_router)
 app.include_router(social_auth_router)
 app.include_router(profile_router)
 app.include_router(medications_router)
+app.include_router(grouped_schedules_router)
 app.include_router(schedules_router)
 app.include_router(adherence_router)
 app.include_router(analytics_router)

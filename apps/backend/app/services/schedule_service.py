@@ -12,6 +12,10 @@ class InvalidScheduleDatesError(Exception):
     """Schedule dates fall outside the medication dates."""
 
 
+class GroupedMedicationError(Exception):
+    pass
+
+
 class InactiveMedicationError(Exception):
     """Cannot schedule an inactive medication."""
 
@@ -28,6 +32,9 @@ def create_schedule(
 
     if medication is None:
         return None
+
+    if medication.is_grouped_schedule:
+        raise GroupedMedicationError()
 
     if not medication.is_active:
         raise InactiveMedicationError()

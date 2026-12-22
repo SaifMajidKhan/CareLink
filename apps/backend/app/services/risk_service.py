@@ -1,6 +1,8 @@
 from datetime import datetime, time, timedelta, timezone
 from uuid import UUID
 
+from app.core.schedule_time import schedule_zone
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -51,14 +53,10 @@ def get_patient_risk_assessment(
     # Exact rolling 14-day assessment window.
     window_start = as_of - timedelta(days=14)
 
-    # Query from midnight on the first calendar day.
-    # This allows the occurrence builder to validate
-    # events before the precise rolling cutoff.
-    query_start = datetime.combine(
-        window_start.date(),
-        time.min,
-        tzinfo=timezone.utc,
-    )
+    # Local calendar dates may differ from UTC dates.
+    calendar_start = window_start.date() - timedelta(days=1)
+    calendar_end = as_of.date() + timedelta(days=1)
+    query_start = window_start
 
     # Load schedules belonging only to this patient.
     # Inactive schedules remain available for history.
@@ -68,18 +66,32 @@ def get_patient_risk_assessment(
             .join(Medication)
             .where(
                 Medication.patient_id == patient_id,
-                MedicationSchedule.start_date <= as_of.date(),
+                MedicationSchedule.start_date <= calendar_end,
                 (
                     MedicationSchedule.end_date.is_(None)
                     | (
                         MedicationSchedule.end_date
-                        >= window_start.date()
+                        >= calendar_start
                     )
                 ),
             )
             .order_by(MedicationSchedule.id)
         ).all()
     )
+
+    schedules = [
+        schedule
+        for schedule in schedules
+        if schedule.start_date <= as_of.astimezone(
+            schedule_zone(schedule.timezone_name)
+        ).date()
+        and (
+            schedule.end_date is None
+            or schedule.end_date >= window_start.astimezone(
+                schedule_zone(schedule.timezone_name)
+            ).date()
+        )
+    ]
 
     schedule_inputs = [
         ScheduleInput(
@@ -88,6 +100,7 @@ def get_patient_risk_assessment(
             days_of_week=schedule.days_of_week,
             start_date=schedule.start_date,
             end_date=schedule.end_date,
+            timezone_name=schedule.timezone_name,
             deactivated_at=(
                 to_utc(schedule.deactivated_at)
                 if schedule.deactivated_at is not None
@@ -130,8 +143,8 @@ def get_patient_risk_assessment(
     doses = build_risk_doses(
         schedules=schedule_inputs,
         events=event_inputs,
-        window_start=window_start.date(),
-        window_end=as_of.date(),
+        window_start=calendar_start,
+        window_end=calendar_end,
         as_of=as_of,
     )
 

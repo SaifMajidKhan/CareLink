@@ -1,6 +1,8 @@
 from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
+from app.core.schedule_time import schedule_zone
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -45,6 +47,7 @@ def get_patient_adherence_summary(
         days_of_week=schedule.days_of_week,
         start_date=schedule.start_date,
         end_date=schedule.end_date,
+        timezone_name=schedule.timezone_name,
         deactivated_at=(
             schedule.deactivated_at.replace(tzinfo=timezone.utc)
             if (
@@ -58,18 +61,23 @@ def get_patient_adherence_summary(
 ]
 
     schedule_ids = [schedule.id for schedule in schedules]
+    schedule_lookup = {
+        schedule.id: schedule for schedule in schedules
+    }
 
     event_inputs = []
 
     if schedule_ids:
+        # Include UTC timestamps that cross local midnight.
         window_start = datetime.combine(
             start_date, time.min, tzinfo=timezone.utc
-        )
+        ) - timedelta(days=1)
+
         window_end_exclusive = datetime.combine(
             end_date + timedelta(days=1),
             time.min,
             tzinfo=timezone.utc,
-        )
+        ) + timedelta(days=1)
 
         events = list(
             db.scalars(
@@ -91,6 +99,15 @@ def get_patient_adherence_summary(
             # CareLink stores dose occurrences in UTC.
             if timestamp.tzinfo is None:
                 timestamp = timestamp.replace(tzinfo=timezone.utc)
+
+            schedule = schedule_lookup[event.schedule_id]
+
+            local_day = timestamp.astimezone(
+                schedule_zone(schedule.timezone_name)
+            ).date()
+
+            if not start_date <= local_day <= end_date:
+                continue
 
             event_inputs.append(
                 DoseEventInput(

@@ -5,7 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import AdherenceEvent, MedicationSchedule
+from app.models import AdherenceEvent, Medication, MedicationSchedule
+from app.core.schedule_time import occurrence_utc, schedule_zone
 from app.schemas.adherence import AdherenceEventCreate
 from app.core.database_errors import (
     is_unique_constraint_violation,
@@ -48,35 +49,68 @@ def create_adherence_event(
     patient_id: UUID,
     data: AdherenceEventCreate,
 ) -> AdherenceEvent:
-    if not schedule.is_active or not schedule.medication.is_active:
+    schedule_id = schedule.id
+    medication_id = schedule.medication_id
+
+    medication = db.scalar(
+        select(Medication)
+        .where(
+            Medication.id == medication_id,
+            Medication.patient_id == patient_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+    if medication is None:
+        raise InactiveScheduleError()
+
+    schedule = db.scalar(
+        select(MedicationSchedule)
+        .where(
+            MedicationSchedule.id == schedule_id,
+            MedicationSchedule.medication_id == medication_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+
+    if (
+        schedule is None
+        or not schedule.is_active
+        or not medication.is_active
+    ):
         raise InactiveScheduleError()
 
     occurrence = data.scheduled_for.astimezone(timezone.utc)
 
-    # First version: schedules are interpreted in UTC.
     if occurrence > datetime.now(timezone.utc):
         raise InvalidDoseOccurrenceError()
 
+    local_day = occurrence.astimezone(
+        schedule_zone(schedule.timezone_name)
+    ).date()
+
     if (
-        occurrence.date() < schedule.start_date
+        local_day < schedule.start_date
         or (
             schedule.end_date is not None
-            and occurrence.date() > schedule.end_date
+            and local_day > schedule.end_date
         )
     ):
         raise InvalidDoseOccurrenceError()
 
-    if (
-        occurrence.hour != schedule.scheduled_time.hour
-        or occurrence.minute != schedule.scheduled_time.minute
-        or occurrence.second != schedule.scheduled_time.second
-        or occurrence.microsecond != 0
-    ):
+    expected = occurrence_utc(
+        local_day,
+        schedule.scheduled_time,
+        schedule.timezone_name,
+    )
+
+    if occurrence != expected:
         raise InvalidDoseOccurrenceError()
 
     if (
         schedule.days_of_week
-        and occurrence.weekday() not in schedule.days_of_week
+        and local_day.weekday() not in schedule.days_of_week
     ):
         raise InvalidDoseOccurrenceError()
 

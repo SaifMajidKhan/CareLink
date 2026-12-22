@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
 from app.models import AdherenceStatus
+from app.core.schedule_time import occurrence_utc
 
 
 @dataclass
@@ -13,6 +14,7 @@ class ScheduleInput:
     start_date: date
     end_date: date | None = None
     deactivated_at: datetime | None = None
+    timezone_name: str = "UTC"
 
 
 @dataclass
@@ -33,7 +35,7 @@ def calculate_adherence(
     Calculate schedule-aware adherence.
 
     Assumptions:
-    - Schedule times are UTC.
+    - Schedule times use their configured timezone.
     - Empty days_of_week means every day.
     - Future occurrences are excluded.
     - Unrecorded and missed doses are different.
@@ -116,10 +118,10 @@ def calculate_adherence(
             )
 
             if valid_weekday:
-                occurrence = datetime.combine(
+                occurrence = occurrence_utc(
                     current_date,
                     schedule.scheduled_time,
-                    tzinfo=timezone.utc,
+                    schedule.timezone_name,
                 )
 
                 if occurrence <= cutoff:

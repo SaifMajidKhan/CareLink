@@ -7,6 +7,7 @@ from app.analytics.adherence_engine import (
 )
 from app.analytics.risk_engine import RiskDose
 from app.models import AdherenceStatus
+from app.core.schedule_time import occurrence_utc
 
 
 def build_risk_doses(
@@ -65,10 +66,10 @@ def build_risk_doses(
             )
 
             if valid_day:
-                occurrence = datetime.combine(
+                occurrence = occurrence_utc(
                     current,
                     schedule.scheduled_time,
-                    tzinfo=timezone.utc,
+                    schedule.timezone_name,
                 )
 
                 if occurrence <= cutoff and (

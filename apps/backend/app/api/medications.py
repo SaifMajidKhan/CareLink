@@ -105,6 +105,12 @@ def edit_medication(
             detail="Medication not found",
         )
 
+    if medication.is_grouped_schedule:
+        raise HTTPException(
+            status_code=409,
+            detail="Use grouped schedule management for this medication",
+        )
+
     if not medication.is_active:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -162,6 +168,12 @@ def deactivate_my_medication(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Medication not found",
+        )
+
+    if medication.is_grouped_schedule:
+        raise HTTPException(
+            status_code=409,
+            detail="Use grouped schedule management for this medication",
         )
 
     return deactivate_medication(db, medication)
