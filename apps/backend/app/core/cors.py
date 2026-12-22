@@ -22,6 +22,10 @@ CORS_ALLOWED_HEADERS = [
 
 CORS_MAX_AGE = 600
 
+CORS_EXPOSED_HEADERS = [
+    "Retry-After",
+]
+
 
 def validate_origin(origin: str) -> str:
     """Validate an explicit HTTP or HTTPS origin."""
@@ -132,5 +136,6 @@ def configure_cors(app: FastAPI) -> None:
         allow_credentials=False,
         allow_methods=CORS_ALLOWED_METHODS,
         allow_headers=CORS_ALLOWED_HEADERS,
+        expose_headers=CORS_EXPOSED_HEADERS,
         max_age=CORS_MAX_AGE,
     )

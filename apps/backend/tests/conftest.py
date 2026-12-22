@@ -30,6 +30,11 @@ def isolated_auth_rate_limit_database(
             "10000",
         )
 
+    monkeypatch.setenv(
+        "AUTH_RATE_LIMIT_LOGIN_ACCOUNT",
+        "10000",
+    )
+
     database_url = URL.create(
         "sqlite",
         database=str(

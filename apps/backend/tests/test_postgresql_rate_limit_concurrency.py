@@ -308,3 +308,86 @@ def test_cleanup_skips_held_advisory_lock(
             assert result is None
 
         first.rollback()
+
+def test_concurrent_account_login_limit(
+    pg_engine,
+    monkeypatch,
+    isolated_auth_rate_limit_database,
+):
+    from app.services.rate_limit_service import (
+        consume_login_account_rate_limit,
+        fingerprint_login_account,
+    )
+
+    monkeypatch.setenv(
+        "JWT_SECRET_KEY",
+        "synthetic-account-concurrency-" + uuid4().hex,
+    )
+
+    monkeypatch.setenv(
+        "AUTH_RATE_LIMIT_LOGIN_ACCOUNT",
+        "3",
+    )
+
+    email = "concurrent@example.com"
+
+    key = fingerprint_login_account(email)
+
+    barrier = Barrier(8)
+
+    def worker(_):
+        barrier.wait(timeout=15)
+
+        with Session(pg_engine) as db:
+            db.execute(
+                text(
+                    "SET LOCAL statement_timeout = '15s'"
+                )
+            )
+
+            return consume_login_account_rate_limit(
+                db,
+                email,
+                now=NOW,
+            )
+
+    try:
+        with ThreadPoolExecutor(
+            max_workers=8
+        ) as executor:
+            results = list(
+                executor.map(
+                    worker,
+                    range(8),
+                    timeout=40,
+                )
+            )
+
+        assert_results(results, 3)
+
+        with Session(pg_engine) as db:
+            count = db.scalar(
+                select(
+                    AuthRateLimitBucket.request_count
+                ).where(
+                    AuthRateLimitBucket.operation
+                    == LOGIN.value,
+
+                    AuthRateLimitBucket.client_key
+                    == key,
+
+                    AuthRateLimitBucket.window_start
+                    == NOW,
+                )
+            )
+
+            assert count == 3
+
+    finally:
+        with pg_engine.begin() as connection:
+            connection.execute(
+                delete(AuthRateLimitBucket).where(
+                    AuthRateLimitBucket.client_key
+                    == key
+                )
+            )

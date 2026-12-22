@@ -8,6 +8,7 @@ from app.core.dependencies import (
 )
 from app.core.rate_limit_route import (
     RateLimitedAuthRoute,
+    enforce_login_account_rate_limit,
 )
 
 from app.core.jwt_handler import AccessTokenClaims
@@ -207,6 +208,10 @@ def login(
     db: Session = Depends(get_db),
 ):
     """Authenticate JSON and legacy form clients."""
+
+    enforce_login_account_rate_limit(
+    login_data.email
+    )
 
     user = authenticate_user(
         db,

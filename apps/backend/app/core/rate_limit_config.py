@@ -28,18 +28,13 @@ DEFAULT_LIMITS = {
 RATE_LIMIT_WINDOW_SECONDS = 60
 
 
-def get_rate_limit(
-    operation: RateLimitOperation,
+def read_rate_limit(
+    variable: str,
+    default: int,
 ) -> int:
-    operation = RateLimitOperation(operation)
-
-    variable = (
-        f"AUTH_RATE_LIMIT_{operation.value.upper()}"
-    )
-
     raw_value = os.getenv(
         variable,
-        str(DEFAULT_LIMITS[operation]),
+        str(default),
     )
 
     try:
@@ -56,6 +51,24 @@ def get_rate_limit(
         )
 
     return limit
+
+
+def get_rate_limit(
+    operation: RateLimitOperation,
+) -> int:
+    operation = RateLimitOperation(operation)
+
+    return read_rate_limit(
+        f"AUTH_RATE_LIMIT_{operation.value.upper()}",
+        DEFAULT_LIMITS[operation],
+    )
+
+
+def get_login_account_rate_limit() -> int:
+    return read_rate_limit(
+        "AUTH_RATE_LIMIT_LOGIN_ACCOUNT",
+        20,
+    )
 
 
 def get_rate_limit_secret() -> bytes:

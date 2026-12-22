@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
@@ -12,6 +12,7 @@ from app.core.rate_limit_config import (
 )
 from app.services.rate_limit_service import (
     consume_rate_limit,
+    consume_login_account_rate_limit,
 )
 
 
@@ -123,6 +124,40 @@ def consume_request_allowance(
             client_address,
         )
 
+def enforce_login_account_rate_limit(
+    email: str,
+) -> None:
+    try:
+        with SessionLocal() as db:
+            decision = consume_login_account_rate_limit(
+                db,
+                email,
+            )
+
+    except Exception:
+        logger.error(
+            "Authentication account rate limit unavailable"
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Authentication temporarily unavailable"
+            ),
+            headers=PRIVATE_HEADERS,
+        ) from None
+
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests",
+            headers={
+                **PRIVATE_HEADERS,
+                "Retry-After": str(
+                    decision.retry_after
+                ),
+            },
+        )
 
 class RateLimitedAuthRoute(APIRoute):
 

@@ -438,3 +438,42 @@ fully prevent distributed credential attacks.
 - Full backend regression: 2,198 passed.
 - PostgreSQL schema revision: b22d2cbbc99f.
 - Test database cleanup and schema consistency verified.
+
+## Final Authentication Security and Acceptance
+
+Authentication now implements two independent login throttling
+mechanisms:
+
+- Per-client IP fingerprint: 10 requests per minute.
+- Per-normalized login identifier: 20 requests per minute.
+
+Account-based limits are configurable through
+AUTH_RATE_LIMIT_LOGIN_ACCOUNT.
+
+Account fingerprints use a separate HMAC-SHA256 namespace from
+client IP fingerprints. Both existing and nonexistent login
+identifiers are subject to the same throttling policy.
+
+Approved browser origins can read the Retry-After response header
+through the restricted CORS configuration.
+
+Unified authentication acceptance verifies the complete client
+lifecycle for patient and caregiver accounts using both JSON and
+legacy form login.
+
+Verified operations include registration, automatic authentication,
+profile retrieval, multiple independent sessions, refresh rotation,
+logout, refresh replay detection and subsequent reauthentication.
+
+### Final Verification
+
+- Full backend regression: 2,218 passed.
+- Public API operations: 13.
+- Protected API operations: 25.
+- Rate-limited API operations: 10.
+- Total API operations: 38.
+- Migration revision: b22d2cbbc99f.
+
+Local backend authentication acceptance is complete.
+Live external provider credentials and deployed client integration
+remain subject to environment-specific verification.

@@ -19,6 +19,7 @@ from app.core.rate_limit_config import (
     RateLimitOperation,
     get_rate_limit,
     get_rate_limit_secret,
+    get_login_account_rate_limit,
 )
 from app.models import AuthRateLimitBucket
 
@@ -74,6 +75,21 @@ def fingerprint_client(
         hashlib.sha256,
     ).hexdigest()
 
+def fingerprint_login_account(
+    email: str,
+) -> str:
+    normalized = email.strip().lower()
+
+    message = (
+        "carelink/auth-rate-limit/account/v1:"
+        + normalized
+    ).encode("utf-8")
+
+    return hmac.new(
+        get_rate_limit_secret(),
+        message,
+        hashlib.sha256,
+    ).hexdigest()
 
 def consume_rate_limit(
     db: Session,
@@ -81,6 +97,7 @@ def consume_rate_limit(
     client_address: str | None,
     *,
     now: int | None = None,
+    login_email: str | None = None,
 ) -> RateLimitDecision:
     """
     Atomically consume one request allowance.
@@ -91,7 +108,27 @@ def consume_rate_limit(
 
     operation = RateLimitOperation(operation)
 
-    limit = get_rate_limit(operation)
+    if login_email is not None:
+        if (
+            operation != RateLimitOperation.LOGIN
+            or client_address is not None
+        ):
+            raise ValueError(
+            "Invalid account rate limit operation"
+            )
+
+        limit = get_login_account_rate_limit()
+
+        client_key = fingerprint_login_account(
+            login_email
+        )
+
+    else:
+        limit = get_rate_limit(operation)
+
+        client_key = fingerprint_client(
+            client_address
+        )
 
     current_time = (
         int(time.time())
@@ -129,9 +166,7 @@ def consume_rate_limit(
 
     statement = insert(table).values(
         operation=operation.value,
-        client_key=fingerprint_client(
-            client_address
-        ),
+        client_key=client_key,
         window_start=window_start,
         expires_at=window_end,
         request_count=1,
@@ -177,6 +212,19 @@ def consume_rate_limit(
         retry_after=0,
     )
 
+def consume_login_account_rate_limit(
+    db: Session,
+    email: str,
+    *,
+    now: int | None = None,
+) -> RateLimitDecision:
+    return consume_rate_limit(
+        db,
+        RateLimitOperation.LOGIN,
+        None,
+        now=now,
+        login_email=email,
+    )
 
 def purge_expired_rate_limits(
     db: Session,
