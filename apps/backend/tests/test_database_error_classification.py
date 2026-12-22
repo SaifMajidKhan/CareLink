@@ -346,18 +346,30 @@ def adherence_error_context():
     db = Mock()
 
     patient_id = uuid4()
+    medication_id = uuid4()
+
+    medication = SimpleNamespace(
+        id=medication_id,
+        patient_id=patient_id,
+        is_active=True,
+    )
 
     schedule = SimpleNamespace(
         id=uuid4(),
+        medication_id=medication_id,
+        medication=medication,
         is_active=True,
-        medication=SimpleNamespace(
-            is_active=True,
-        ),
         start_date=date(2025, 1, 1),
         end_date=None,
         scheduled_time=time(8, 0),
+        timezone_name="UTC",
         days_of_week=[],
     )
+
+    db.scalar.side_effect = [
+        medication,
+        schedule,
+    ]
 
     data = AdherenceEventCreate(
         scheduled_for=datetime(

@@ -56,6 +56,15 @@ SAFE_LOCATION_NAMES = frozenset({
     "invitation_id",
     "alert_id",
     "unacknowledged_only",
+    "request_id",
+    "day",
+    "time",
+    "outcome",
+    "taken_at",
+    "recorded_at",
+    "approximate",
+    "expected_version",
+    "reason",
 })
 
 

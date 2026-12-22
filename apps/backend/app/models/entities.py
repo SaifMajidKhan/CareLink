@@ -357,6 +357,83 @@ class AuditLog(Base):
         DateTime(timezone=True), default=utc_now, nullable=False
     )
 
+class DoseReportRevision(Base):
+    __tablename__ = "dose_report_revisions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(
+            "adherence_events.id",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    request_id: Mapped[str | None] = mapped_column(
+        String(80),
+        nullable=True,
+    )
+
+    request_digest: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+
+    response: Mapped[dict] = mapped_column(
+        JSON,
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "patient_id",
+            "request_id",
+            name="uq_dose_report_patient_request",
+        ),
+        UniqueConstraint(
+            "event_id",
+            "version",
+            name="uq_dose_report_event_version",
+        ),
+        CheckConstraint(
+            "version >= 1",
+            name="version_positive",
+        ),
+        CheckConstraint(
+            """
+            (request_id IS NULL AND request_digest IS NULL)
+            OR
+            (
+                request_id IS NOT NULL
+                AND request_digest IS NOT NULL
+                AND length(request_digest) = 64
+            )
+            """,
+            name="request_metadata",
+        ),
+    )
+
 class CaregiverAlert(Base):
     __tablename__ = "caregiver_alerts"
 

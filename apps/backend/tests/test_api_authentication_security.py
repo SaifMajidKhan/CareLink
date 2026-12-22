@@ -11,6 +11,9 @@ RESOURCE_ID = str(uuid4())
 
 
 PROTECTED_OPERATIONS = [
+    ("POST", "/reports"),
+    ("GET", f"/patients/{RESOURCE_ID}/doses"),
+    ("GET", f"/patients/{RESOURCE_ID}/summary"),
     ("POST", "/schedules"),
     ("GET", f"/patients/{RESOURCE_ID}/schedules"),
     ("POST", f"/schedules/{RESOURCE_ID}/stop"),
@@ -122,8 +125,8 @@ def test_openapi_security_contract():
                 public.add((method, path))
 
     assert public == PUBLIC_OPERATIONS
-    assert len(protected) == 30
-    assert len(public | protected) == 43
+    assert len(protected) == 33
+    assert len(public | protected) == 46
 
     assert {
         "type": "http",

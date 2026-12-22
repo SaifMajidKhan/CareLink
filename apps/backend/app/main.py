@@ -17,6 +17,7 @@ from app.api.caregiver_dashboard import (
 from app.api.caregiver_alerts import (
     router as caregiver_alerts_router,
 )
+from app.api.dose_reports import router as dose_reports_router
 from app.services.rate_limit_maintenance import (
     rate_limit_lifespan,
 )
@@ -62,6 +63,7 @@ app.include_router(analytics_router)
 app.include_router(caregivers_router)
 app.include_router(caregiver_dashboard_router)
 app.include_router(caregiver_alerts_router)
+app.include_router(dose_reports_router)
 configure_openapi(app)
 
 
