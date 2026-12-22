@@ -16,6 +16,9 @@ from app.api.caregiver_dashboard import (
 from app.api.caregiver_alerts import (
     router as caregiver_alerts_router,
 )
+from app.services.rate_limit_maintenance import (
+    rate_limit_lifespan,
+)
 from app.database import check_database_connection
 from app.core.cors import configure_cors
 from app.core.validation_errors import (
@@ -34,6 +37,7 @@ app = FastAPI(
         "and chronic-care coordination."
     ),
     version="0.2.0",
+    lifespan=rate_limit_lifespan,
 )
 
 configure_access_logging()

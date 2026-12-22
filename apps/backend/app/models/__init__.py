@@ -14,6 +14,7 @@ from app.models.entities import (
     User,
     UserRole,
     SocialFlow,
+    AuthRateLimitBucket,
 )
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "AuthSession",
     "SocialIdentity",
     "SocialFlow",
+    "AuthRateLimitBucket",
 ]

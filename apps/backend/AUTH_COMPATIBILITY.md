@@ -373,3 +373,68 @@ when the logout request fails.
 - Permanent revocation following account deactivation requires a
   separate account lifecycle policy.
 - Client integration and deployed-environment verification remain pending.
+
+## Authentication Rate Limiting
+
+CareLink implements persistent, database-backed authentication rate
+limiting using PostgreSQL, with SQLite support for automated testing.
+
+### Default Request Limits
+
+All limits apply per client fingerprint within a fixed 60-second window.
+
+| Operation | Requests per minute |
+|---|---:|
+| Email/password login | 10 |
+| Patient and caregiver registration (shared) | 5 |
+| Refresh token exchange | 30 |
+| Social authentication start | 10 |
+| Social authentication callback | 30 |
+| Social authentication exchange | 10 |
+| Google and Facebook native authentication (shared) | 10 |
+| Social provider discovery | 60 |
+
+Limits are configurable through the AUTH_RATE_LIMIT_* environment
+variables documented in .env.example.
+
+### Security and Enforcement
+
+- Atomic database upserts prevent concurrent requests from exceeding
+  the configured allowance.
+- Successful, unsuccessful and malformed requests count toward limits.
+- Client addresses are represented using HMAC-SHA256 fingerprints.
+- IPv4-mapped IPv6 addresses are normalized consistently.
+- IPv6 addresses are grouped by /64 network.
+- Rate limiting transactions are independent of authentication transactions.
+- Exhausted limits return HTTP 429 with a Retry-After header.
+- Rate limiting database failures return a sanitized HTTP 503.
+- Logout, profile retrieval and health endpoints remain unaffected.
+- Forwarded client addresses must only be accepted from trusted proxies.
+
+### Maintenance
+
+Expired rate limiting buckets are automatically removed every five
+minutes, with a two-minute expiration grace period.
+
+PostgreSQL transaction-level advisory locks coordinate concurrent
+maintenance workers. Cleanup failures are isolated from application
+availability.
+
+Automatic maintenance starts and stops with the FastAPI application.
+
+### Limitations
+
+Fixed-window limits allow bursts around window boundaries.
+IP-based throttling is a supplementary security control and does not
+fully prevent distributed credential attacks.
+
+### Verification
+
+- Configuration tests: 23 passed.
+- Rate limiting service tests: 26 passed.
+- Authentication API enforcement tests: 25 passed.
+- PostgreSQL concurrency tests: 7 passed.
+- Maintenance and lifecycle tests: 4 passed.
+- Full backend regression: 2,198 passed.
+- PostgreSQL schema revision: b22d2cbbc99f.
+- Test database cleanup and schema consistency verified.

@@ -450,3 +450,23 @@ refinement using actual provider error responses.
 
 No claim of production readiness or regulatory compliance
 is made by this local acceptance milestone.
+
+## Social Authentication Rate Limiting
+
+Google and Facebook authentication routes are protected by persistent
+database-backed rate limits.
+
+Browser authentication start and callback operations share their
+respective limits across providers. Native Google and Facebook
+authentication share a separate allowance.
+
+Throttled requests return HTTP 429 with a Retry-After header.
+Unavailable rate limiting infrastructure returns HTTP 503.
+
+Throttled browser callbacks return a JSON error response rather than
+redirecting to the mobile application.
+
+Clients should respect Retry-After and avoid immediate automatic retries.
+
+See AUTH_COMPATIBILITY.md for default limits, configuration,
+maintenance behavior and security verification.

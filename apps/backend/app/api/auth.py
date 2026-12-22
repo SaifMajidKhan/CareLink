@@ -6,6 +6,9 @@ from app.core.dependencies import (
     get_access_token_claims,
     unauthorized_credentials,
 )
+from app.core.rate_limit_route import (
+    RateLimitedAuthRoute,
+)
 
 from app.core.jwt_handler import AccessTokenClaims
 from app.core.login_requests import (
@@ -47,6 +50,7 @@ from app.services.user_service import (
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"],
+    route_class=RateLimitedAuthRoute,
 )
 
 

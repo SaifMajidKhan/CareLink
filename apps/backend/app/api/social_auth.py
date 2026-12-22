@@ -14,6 +14,9 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.core.rate_limit_route import (
+    RateLimitedAuthRoute,
+)
 
 from app.core.social_config import (
     SocialProviderUnavailableError,
@@ -80,6 +83,7 @@ from app.services.social_flow_service import (
 router = APIRouter(
     prefix="/auth",
     tags=["Social authentication"],
+    route_class=RateLimitedAuthRoute,
 )
 
 

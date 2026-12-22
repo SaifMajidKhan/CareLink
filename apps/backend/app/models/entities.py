@@ -14,6 +14,8 @@ from sqlalchemy import (
     String,
     Time,
     UniqueConstraint,
+    BigInteger,
+    Integer,
 )
 from sqlalchemy import Enum as SQLAlchemyEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -654,4 +656,65 @@ class SocialFlow(Base):
         DateTime(timezone=True),
         nullable=False,
         index=True,
+    )
+
+class AuthRateLimitBucket(Base):
+    __tablename__ = "auth_rate_limit_buckets"
+
+    operation: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+    )
+
+    client_key: Mapped[str] = mapped_column(
+        String(64),
+        primary_key=True,
+    )
+
+    window_start: Mapped[int] = mapped_column(
+        BigInteger,
+        primary_key=True,
+    )
+
+    expires_at: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        index=True,
+    )
+
+    request_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "operation IN ("
+            "'login', "
+            "'register', "
+            "'refresh', "
+            "'social_start', "
+            "'social_callback', "
+            "'social_exchange', "
+            "'social_native', "
+            "'providers'"
+            ")",
+            name="operation",
+        ),
+        CheckConstraint(
+            "length(client_key) = 64",
+            name="client_key",
+        ),
+        CheckConstraint(
+            "window_start >= 0",
+            name="window_start",
+        ),
+        CheckConstraint(
+            "expires_at > window_start",
+            name="expiry",
+        ),
+        CheckConstraint(
+            "request_count >= 1",
+            name="request_count",
+        ),
     )

@@ -63,6 +63,8 @@ def test_postgresql_schema_is_migrated(pg_engine):
     "social_identities",
     "alembic_version",
     "auth_refresh_tokens",
+    "social_flows",
+    "auth_rate_limit_buckets",
     }
 
     assert expected.issubset(tables)
@@ -72,7 +74,7 @@ def test_postgresql_schema_is_migrated(pg_engine):
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
 
-    assert revision == "239dc8dc03e2"
+    assert revision == "b22d2cbbc99f"
 
 
 @pytest.mark.postgresql

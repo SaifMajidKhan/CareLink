@@ -1,0 +1,210 @@
+import hashlib
+import hmac
+import ipaddress
+import time
+
+from dataclasses import dataclass
+
+from sqlalchemy import delete
+from sqlalchemy.dialects.postgresql import (
+    insert as postgresql_insert,
+)
+from sqlalchemy.dialects.sqlite import (
+    insert as sqlite_insert,
+)
+from sqlalchemy.orm import Session
+
+from app.core.rate_limit_config import (
+    RATE_LIMIT_WINDOW_SECONDS,
+    RateLimitOperation,
+    get_rate_limit,
+    get_rate_limit_secret,
+)
+from app.models import AuthRateLimitBucket
+
+
+@dataclass(frozen=True)
+class RateLimitDecision:
+    allowed: bool
+    remaining: int
+    retry_after: int
+
+
+def normalize_client_address(
+    client_address: str | None,
+) -> str:
+    if not client_address:
+        return "unknown"
+
+    try:
+        address = ipaddress.ip_address(client_address)
+
+    except ValueError:
+        return "unknown"
+
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+
+        network = ipaddress.ip_network(
+            f"{address}/64",
+            strict=False,
+        )
+
+        return str(network)
+
+    return str(address)
+
+
+def fingerprint_client(
+    client_address: str | None,
+) -> str:
+    normalized = normalize_client_address(
+        client_address
+    )
+
+    message = (
+        "carelink/auth-rate-limit/v1:"
+        + normalized
+    ).encode("utf-8")
+
+    return hmac.new(
+        get_rate_limit_secret(),
+        message,
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def consume_rate_limit(
+    db: Session,
+    operation: RateLimitOperation,
+    client_address: str | None,
+    *,
+    now: int | None = None,
+) -> RateLimitDecision:
+    """
+    Atomically consume one request allowance.
+
+    Use a dedicated database session, separate from
+    the authentication transaction.
+    """
+
+    operation = RateLimitOperation(operation)
+
+    limit = get_rate_limit(operation)
+
+    current_time = (
+        int(time.time())
+        if now is None
+        else now
+    )
+
+    if current_time < 0:
+        raise ValueError("Invalid rate limit time")
+
+    window_start = (
+        current_time
+        // RATE_LIMIT_WINDOW_SECONDS
+        * RATE_LIMIT_WINDOW_SECONDS
+    )
+
+    window_end = (
+        window_start + RATE_LIMIT_WINDOW_SECONDS
+    )
+
+    table = AuthRateLimitBucket.__table__
+
+    dialect = db.get_bind().dialect.name
+
+    if dialect == "postgresql":
+        insert = postgresql_insert
+
+    elif dialect == "sqlite":
+        insert = sqlite_insert
+
+    else:
+        raise RuntimeError(
+            "Unsupported rate limit database"
+        )
+
+    statement = insert(table).values(
+        operation=operation.value,
+        client_key=fingerprint_client(
+            client_address
+        ),
+        window_start=window_start,
+        expires_at=window_end,
+        request_count=1,
+    )
+
+    statement = statement.on_conflict_do_update(
+        index_elements=[
+            table.c.operation,
+            table.c.client_key,
+            table.c.window_start,
+        ],
+        set_={
+            "request_count": (
+                table.c.request_count + 1
+            ),
+        },
+        where=table.c.request_count < limit,
+    ).returning(
+        table.c.request_count
+    )
+
+    try:
+        count = db.execute(
+            statement
+        ).scalar_one_or_none()
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    if count is None:
+        return RateLimitDecision(
+            allowed=False,
+            remaining=0,
+            retry_after=window_end - current_time,
+        )
+
+    return RateLimitDecision(
+        allowed=True,
+        remaining=max(0, limit - count),
+        retry_after=0,
+    )
+
+
+def purge_expired_rate_limits(
+    db: Session,
+    *,
+    now: int | None = None,
+) -> int:
+    """Remove expired rate limit buckets."""
+
+    current_time = (
+        int(time.time())
+        if now is None
+        else now
+    )
+
+    try:
+        result = db.execute(
+            delete(AuthRateLimitBucket).where(
+                AuthRateLimitBucket.expires_at
+                <= current_time
+            )
+        )
+
+        deleted = result.rowcount
+
+        db.commit()
+
+        return deleted
+
+    except Exception:
+        db.rollback()
+        raise
