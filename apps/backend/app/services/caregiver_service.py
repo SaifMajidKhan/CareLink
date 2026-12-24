@@ -31,6 +31,23 @@ def caregiver_has_access(
 
     Legacy or inconsistent relationships are denied.
     """
+    # Serialize authorized patient access with
+    # account deletion using deterministic lock ordering.
+
+    locked_accounts = db.scalars(
+        select(User.id)
+        .where(
+            User.id.in_(
+                [caregiver_id, patient_id]
+            ),
+            User.is_active.is_(True),
+        )
+        .order_by(User.id)
+        .with_for_update()
+    ).all()
+
+    if len(locked_accounts) != 2:
+        return False
 
     caregiver_user = aliased(User)
     patient_user = aliased(User)

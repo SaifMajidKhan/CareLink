@@ -130,12 +130,9 @@ def test_untrusted_origin_receives_no_permission(
 
 @pytest.mark.parametrize(
     "method",
-    ["GET", "POST", "PATCH", "DELETE"],
+    ["GET", "POST", "PUT", "PATCH", "DELETE"],
 )
-def test_allowed_method_preflight(
-    cors_client,
-    method,
-):
+def test_allowed_method_preflight(cors_client, method):
     response = preflight(
         cors_client,
         ALLOWED_ORIGIN,
@@ -144,13 +141,7 @@ def test_allowed_method_preflight(
     )
 
     assert response.status_code == 200
-
-    assert (
-        response.headers[
-            "access-control-allow-origin"
-        ]
-        == ALLOWED_ORIGIN
-    )
+    assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
 
     allowed_methods = {
         value.strip()
@@ -162,26 +153,19 @@ def test_allowed_method_preflight(
     assert allowed_methods == {
         "GET",
         "POST",
+        "PUT",
         "PATCH",
         "DELETE",
     }
 
-    assert (
-        response.headers[
-            "access-control-max-age"
-        ]
-        == "600"
-    )
+    assert response.headers["access-control-max-age"] == "600"
 
 
 @pytest.mark.parametrize(
     "method",
-    ["PUT", "TRACE", "CONNECT"],
+    ["TRACE", "CONNECT"],
 )
-def test_disallowed_method_preflight(
-    cors_client,
-    method,
-):
+def test_disallowed_method_preflight(cors_client, method):
     response = preflight(
         cors_client,
         ALLOWED_ORIGIN,

@@ -58,6 +58,19 @@ class User(Base):
     email: Mapped[str] = mapped_column(
         String(255), unique=True, index=True, nullable=False
     )
+    condition: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="",
+        server_default="",
+    )
+
+    clinic_name: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+        default="",
+        server_default="",
+    )
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[UserRole] = mapped_column(
         SQLAlchemyEnum(
@@ -79,6 +92,13 @@ class User(Base):
         default=utc_now,
         onupdate=utc_now,
         nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "condition IN ('', 'hypertension', 'diabetes', 'both')",
+            name="profile_condition",
+        ),
     )
 
     patient_links: Mapped[list["PatientCaregiver"]] = relationship(
@@ -314,8 +334,9 @@ class AdherenceEvent(Base):
         ForeignKey("medication_schedules.id", ondelete="CASCADE"),
         nullable=False,
     )
-    recorded_by_user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    recorded_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
     )
     scheduled_for: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False

@@ -122,6 +122,7 @@ def test_profile_excludes_sensitive_fields(
         "is_active",
         "enabled",
         "created_at",
+        "condition",
     }
 
     assert PASSWORD not in response.text

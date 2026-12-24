@@ -131,6 +131,13 @@ class UnifiedLoginRequest(BaseModel):
 class UnifiedUserRead(UserRead):
     """Safe user profile compatible with connected clients."""
 
+    condition: Literal[
+        "",
+        "hypertension",
+        "diabetes",
+        "both",
+    ] = ""
+
     @computed_field
     @property
     def name(self) -> str:

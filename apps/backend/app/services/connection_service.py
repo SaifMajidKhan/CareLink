@@ -43,6 +43,8 @@ def list_connections(
             patient.full_name,
             caregiver.full_name,
             patient.is_active,
+            caregiver.clinic_name,
+            caregiver.is_active,
         )
         .join(
             patient,
@@ -68,7 +70,14 @@ def list_connections(
 
     result = []
 
-    for relation, patient_name, caregiver_name, patient_active in rows:
+    for (
+        relation,
+        patient_name,
+        caregiver_name,
+        patient_active,
+        clinic_name,
+        caregiver_active,
+    ) in rows:
         can_view_patient_name = (
             actor.id == relation.patient_id
             or (
@@ -92,7 +101,18 @@ def list_connections(
                 ),
                 caregiver_name=caregiver_name,
                 caregiver_role="caregiver",
-                caregiver_clinic_name=None,
+                caregiver_clinic_name=(
+                    clinic_name or None
+                    if (
+                        patient_active
+                        and caregiver_active
+                        and relation.status in (
+                            CaregiverRelationshipStatus.PENDING,
+                            CaregiverRelationshipStatus.ACCEPTED,
+                        )
+                    )
+                    else None
+                ),
                 initiated_by=relation.initiated_by,
             )
         )

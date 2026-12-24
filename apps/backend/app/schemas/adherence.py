@@ -35,7 +35,7 @@ class AdherenceEventRead(BaseModel):
 
     id: UUID
     schedule_id: UUID
-    recorded_by_user_id: UUID
+    recorded_by_user_id: UUID | None
     scheduled_for: datetime
     status: AdherenceStatus
     notes: str | None

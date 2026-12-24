@@ -298,9 +298,56 @@ def exchange_social_flow(
 ) -> AuthenticatedRegistration:
 
     try:
+        if not is_valid_social_token(state):
+            raise InvalidSocialFlowError(
+                "Invalid social authentication flow"
+            )
+
+        # Identify the owner without locking
+        # the social flow first.
+
+        user_id = db.scalar(
+            select(SocialFlow.user_id).where(
+                SocialFlow.state_digest
+                == hash_social_token(state),
+                SocialFlow.status == "ready",
+            )
+        )
+
+        if user_id is None:
+            raise InvalidSocialFlowError(
+                "Invalid social authentication flow"
+            )
+
+        # Maintain account-first lock ordering.
+
+        user = db.scalar(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(
+                populate_existing=True
+            )
+        )
+
+        if (
+            user is None
+            or not user.is_active
+            or user.role != UserRole.PATIENT
+        ):
+            raise InvalidSocialFlowError(
+                "Invalid social authentication flow"
+            )
+
+        # Recheck the flow after acquiring
+        # the user account lock.
+
         flow = lock_flow(db, state)
 
-        if flow.status != "ready":
+        if (
+            flow.status != "ready"
+            or flow.user_id != user.id
+        ):
             raise InvalidSocialFlowError(
                 "Invalid social authentication flow"
             )
@@ -322,26 +369,6 @@ def exchange_social_flow(
             raise InvalidSocialFlowError(
                 "Invalid social authentication flow"
             )
-
-        user = db.scalar(
-            select(User)
-            .where(User.id == flow.user_id)
-            .with_for_update()
-            .execution_options(
-                populate_existing=True
-            )
-        )
-
-        if (
-            user is None
-            or not user.is_active
-            or user.role != UserRole.PATIENT
-        ):
-            raise InvalidSocialFlowError(
-                "Invalid social authentication flow"
-            )
-
-        ensure_unexpired(flow)
 
         profile = UnifiedUserRead.model_validate(
             user

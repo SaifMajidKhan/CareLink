@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 CORS_ALLOWED_METHODS = [
     "GET",
     "POST",
+    "PUT",
     "PATCH",
     "DELETE",
 ]

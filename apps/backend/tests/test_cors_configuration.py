@@ -150,6 +150,7 @@ def test_allowed_methods_are_restricted():
     assert set(CORS_ALLOWED_METHODS) == {
         "GET",
         "POST",
+        "PUT",
         "PATCH",
         "DELETE",
     }

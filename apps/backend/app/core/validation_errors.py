@@ -67,6 +67,8 @@ SAFE_LOCATION_NAMES = frozenset({
     "reason",
     "connection_id",
     "action",
+    "clinic_name",
+    "confirm",
 })
 
 

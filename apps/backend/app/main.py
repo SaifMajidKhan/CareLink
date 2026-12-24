@@ -22,6 +22,8 @@ from app.api.dose_reports import router as dose_reports_router
 from app.services.rate_limit_maintenance import (
     rate_limit_lifespan,
 )
+from app.api.account import router as account_router
+from app.api.privacy import router as privacy_router
 from app.database import check_database_connection
 from app.core.cors import configure_cors
 from app.core.validation_errors import (
@@ -56,6 +58,8 @@ app.add_exception_handler(
 app.include_router(auth_router)
 app.include_router(social_auth_router)
 app.include_router(profile_router)
+app.include_router(account_router)
+app.include_router(privacy_router)
 app.include_router(medications_router)
 app.include_router(grouped_schedules_router)
 app.include_router(schedules_router)
