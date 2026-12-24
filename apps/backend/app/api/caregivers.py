@@ -9,6 +9,10 @@ from app.api.caregiver_dashboard import require_caregiver
 from app.database import get_db
 from app.models import User
 
+from app.core.rate_limit_route import (
+    enforce_connection_request_rate_limit,
+    rate_limit_error_responses,
+)
 from app.schemas.caregiver import (
     CaregiverLinkCreate,
     CaregiverLinkRead,
@@ -40,6 +44,7 @@ router = APIRouter(
     "",
     response_model=CaregiverLinkRead,
     status_code=status.HTTP_201_CREATED,
+    responses=rate_limit_error_responses(),
 )
 def add_caregiver(
     data: CaregiverLinkCreate,
@@ -47,6 +52,10 @@ def add_caregiver(
     patient: User = Depends(require_patient),
 ):
     """Send an invitation to an existing caregiver."""
+
+    enforce_connection_request_rate_limit(
+        patient.id
+    )
 
     try:
         return invite_caregiver(

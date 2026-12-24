@@ -75,7 +75,7 @@ def test_postgresql_schema_is_migrated(pg_engine):
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
 
-    assert revision == "e61a4b8c203d"
+    assert revision == "a84c6d2e105f"
 
 
 @pytest.mark.postgresql

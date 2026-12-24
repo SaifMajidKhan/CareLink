@@ -11,6 +11,7 @@ from app.api.adherence import router as adherence_router
 from app.api.analytics import router as analytics_router
 from app.api.caregivers import router as caregivers_router
 from app.api.profile import router as profile_router
+from app.api.connections import router as connections_router
 from app.api.caregiver_dashboard import (
     router as caregiver_dashboard_router,
 )
@@ -64,6 +65,7 @@ app.include_router(caregivers_router)
 app.include_router(caregiver_dashboard_router)
 app.include_router(caregiver_alerts_router)
 app.include_router(dose_reports_router)
+app.include_router(connections_router)
 configure_openapi(app)
 
 

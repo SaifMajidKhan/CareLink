@@ -127,6 +127,12 @@ class PatientCaregiver(Base):
         nullable=False,
     )
 
+    initiated_by: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="patient",
+        server_default="patient",
+    )
 
     responded_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
@@ -187,6 +193,10 @@ class PatientCaregiver(Base):
             )
             """,
             name="ck_caregiver_consent_response",
+        ),
+        CheckConstraint(
+            "initiated_by IN ('patient', 'caregiver')",
+            name="initiated_by",
         ),
     )
 
@@ -809,7 +819,8 @@ class AuthRateLimitBucket(Base):
             "'social_callback', "
             "'social_exchange', "
             "'social_native', "
-            "'providers'"
+            "'providers', "
+            "'connection_request'"
             ")",
             name="operation",
         ),

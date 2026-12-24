@@ -65,6 +65,8 @@ SAFE_LOCATION_NAMES = frozenset({
     "approximate",
     "expected_version",
     "reason",
+    "connection_id",
+    "action",
 })
 
 

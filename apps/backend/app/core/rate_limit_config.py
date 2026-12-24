@@ -11,6 +11,7 @@ class RateLimitOperation(str, Enum):
     SOCIAL_EXCHANGE = "social_exchange"
     SOCIAL_NATIVE = "social_native"
     PROVIDERS = "providers"
+    CONNECTION_REQUEST = "connection_request"
 
 
 DEFAULT_LIMITS = {
@@ -22,6 +23,7 @@ DEFAULT_LIMITS = {
     RateLimitOperation.SOCIAL_EXCHANGE: 10,
     RateLimitOperation.SOCIAL_NATIVE: 10,
     RateLimitOperation.PROVIDERS: 60,
+    RateLimitOperation.CONNECTION_REQUEST: 10,
 }
 
 

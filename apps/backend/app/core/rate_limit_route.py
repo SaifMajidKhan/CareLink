@@ -1,5 +1,5 @@
 import logging
-
+from uuid import UUID
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
@@ -13,6 +13,7 @@ from app.core.rate_limit_config import (
 from app.services.rate_limit_service import (
     consume_rate_limit,
     consume_login_account_rate_limit,
+    consume_connection_request_rate_limit,
 )
 
 
@@ -144,6 +145,39 @@ def enforce_login_account_rate_limit(
             detail=(
                 "Authentication temporarily unavailable"
             ),
+            headers=PRIVATE_HEADERS,
+        ) from None
+
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests",
+            headers={
+                **PRIVATE_HEADERS,
+                "Retry-After": str(
+                    decision.retry_after
+                ),
+            },
+        )
+
+def enforce_connection_request_rate_limit(
+    actor_id: UUID,
+) -> None:
+    try:
+        with SessionLocal() as db:
+            decision = consume_connection_request_rate_limit(
+                db,
+                actor_id,
+            )
+
+    except Exception:
+        logger.error(
+            "Connection request rate limiter unavailable"
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Connection requests temporarily unavailable",
             headers=PRIVATE_HEADERS,
         ) from None
 

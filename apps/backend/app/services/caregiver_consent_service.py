@@ -12,6 +12,10 @@ from app.models import (
     UserRole,
 )
 
+from app.core.database_errors import (
+    is_unique_constraint_violation,
+)
+
 from app.services.audit_service import record_audit_event
 
 from app.services.caregiver_service import (
@@ -31,12 +35,18 @@ class CaregiverInvitationAlreadyExistsError(Exception):
 def invite_caregiver(
     db: Session,
     patient_id: UUID,
-    caregiver_email: str,
+    caregiver_email: str | None = None,
     relationship_type: str | None = None,
+    *,
+    requested_by_caregiver_id: UUID | None = None,
 ) -> PatientCaregiver:
-    """Create a pending caregiver invitation."""
+    """Create a pending invitation in either direction."""
 
-    email = caregiver_email.strip().lower()
+    initiated_by = (
+        "caregiver"
+        if requested_by_caregiver_id is not None
+        else "patient"
+    )
 
     try:
         patient = db.scalar(
@@ -50,13 +60,24 @@ def invite_caregiver(
         if patient is None:
             raise InvalidPatientError()
 
-        caregiver = db.scalar(
-            select(User).where(
-                User.email == email,
-                User.role == UserRole.CAREGIVER,
-                User.is_active.is_(True),
-            )
+        caregiver_query = select(User).where(
+            User.role == UserRole.CAREGIVER,
+            User.is_active.is_(True),
         )
+
+        if requested_by_caregiver_id is not None:
+            caregiver_query = caregiver_query.where(
+                User.id == requested_by_caregiver_id
+            )
+        else:
+            if caregiver_email is None:
+                raise CaregiverNotFoundError()
+
+            caregiver_query = caregiver_query.where(
+                User.email == caregiver_email.strip().lower()
+            )
+
+        caregiver = db.scalar(caregiver_query)
 
         if caregiver is None:
             raise CaregiverNotFoundError()
@@ -76,7 +97,6 @@ def invite_caregiver(
         previous_invitation_id = None
 
         if existing is not None:
-
             if existing.is_active:
                 raise CaregiverAlreadyLinkedError()
 
@@ -89,19 +109,12 @@ def invite_caregiver(
             previous_invitation_id = str(existing.id)
 
             existing.id = uuid4()
-
             existing.relationship_type = relationship_type
-
-            existing.status = (
-                CaregiverRelationshipStatus.PENDING
-            )
-
+            existing.initiated_by = initiated_by
+            existing.status = CaregiverRelationshipStatus.PENDING
             existing.is_active = False
             existing.responded_at = None
-
-            existing.created_at = datetime.now(
-                timezone.utc
-            )
+            existing.created_at = datetime.now(timezone.utc)
 
             invitation = existing
 
@@ -110,6 +123,7 @@ def invite_caregiver(
                 patient_id=patient_id,
                 caregiver_id=caregiver_id,
                 relationship_type=relationship_type,
+                initiated_by=initiated_by,
                 status=CaregiverRelationshipStatus.PENDING,
                 is_active=False,
                 responded_at=None,
@@ -119,22 +133,36 @@ def invite_caregiver(
 
         db.flush()
 
-        record_audit_event(
-            db=db,
-            actor_user_id=patient_id,
-            action=(
+        actor_id = (
+            caregiver_id
+            if initiated_by == "caregiver"
+            else patient_id
+        )
+
+        if initiated_by == "caregiver":
+            action = (
+                "connection.rerequested"
+                if previous_invitation_id is not None
+                else "connection.requested"
+            )
+        else:
+            action = (
                 "caregiver.reinvited"
                 if previous_invitation_id is not None
                 else "caregiver.invited"
-            ),
+            )
+
+        record_audit_event(
+            db=db,
+            actor_user_id=actor_id,
+            action=action,
             entity_type="patient_caregiver",
             entity_id=invitation.id,
             details={
                 "caregiver_id": str(caregiver_id),
                 "status": "pending",
-                "previous_invitation_id": (
-                    previous_invitation_id
-                ),
+                "previous_invitation_id": previous_invitation_id,
+                "initiated_by": initiated_by,
             },
         )
 
@@ -143,18 +171,17 @@ def invite_caregiver(
     except IntegrityError as exc:
         db.rollback()
 
-        constraint_name = getattr(
-            getattr(exc.orig, "diag", None),
-            "constraint_name",
-            None,
-        )
-
-        if constraint_name == (
-            "uq_patient_caregivers_patient_caregiver"
+        if is_unique_constraint_violation(
+            exc,
+            constraint_name=(
+                "uq_patient_caregivers_patient_caregiver"
+            ),
+            sqlite_columns=(
+                "patient_caregivers.patient_id",
+                "patient_caregivers.caregiver_id",
+            ),
         ):
-            raise (
-                CaregiverInvitationAlreadyExistsError()
-            ) from exc
+            raise CaregiverInvitationAlreadyExistsError() from None
 
         raise
 
@@ -211,6 +238,7 @@ def respond_to_invitation(
             invitation.status
             != CaregiverRelationshipStatus.PENDING
             or invitation.is_active
+            or invitation.initiated_by != "patient"
         ):
             raise InvalidInvitationStateError()
 
@@ -291,6 +319,7 @@ def list_caregiver_invitations(
                 PatientCaregiver.status
                 == CaregiverRelationshipStatus.PENDING,
                 PatientCaregiver.is_active.is_(False),
+                PatientCaregiver.initiated_by == "patient",
             )
             .order_by(
                 PatientCaregiver.created_at.desc(),

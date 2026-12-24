@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import ipaddress
 import time
+from uuid import UUID
 
 from dataclasses import dataclass
 
@@ -91,6 +92,22 @@ def fingerprint_login_account(
         hashlib.sha256,
     ).hexdigest()
 
+def fingerprint_connection_actor(
+    actor_id: UUID,
+) -> str:
+    normalized = str(actor_id)
+
+    message = (
+        "carelink/connection-rate-limit/account/v1:"
+        + normalized
+    ).encode("utf-8")
+
+    return hmac.new(
+        get_rate_limit_secret(),
+        message,
+        hashlib.sha256,
+    ).hexdigest()
+
 def consume_rate_limit(
     db: Session,
     operation: RateLimitOperation,
@@ -98,6 +115,7 @@ def consume_rate_limit(
     *,
     now: int | None = None,
     login_email: str | None = None,
+    actor_id: UUID | None = None,
 ) -> RateLimitDecision:
     """
     Atomically consume one request allowance.
@@ -108,7 +126,25 @@ def consume_rate_limit(
 
     operation = RateLimitOperation(operation)
 
-    if login_email is not None:
+    if operation == RateLimitOperation.CONNECTION_REQUEST:
+        if (
+            actor_id is None
+            or client_address is not None
+            or login_email is not None
+        ):
+            raise ValueError(
+                "Invalid connection rate limit operation"
+            )
+
+        limit = get_rate_limit(operation)
+        client_key = fingerprint_connection_actor(actor_id)
+
+    elif actor_id is not None:
+        raise ValueError(
+            "Unexpected rate limit account identifier"
+        )
+
+    elif login_email is not None:
         if (
             operation != RateLimitOperation.LOGIN
             or client_address is not None
@@ -224,6 +260,20 @@ def consume_login_account_rate_limit(
         None,
         now=now,
         login_email=email,
+    )
+
+def consume_connection_request_rate_limit(
+    db: Session,
+    actor_id: UUID,
+    *,
+    now: int | None = None,
+) -> RateLimitDecision:
+    return consume_rate_limit(
+        db,
+        RateLimitOperation.CONNECTION_REQUEST,
+        None,
+        now=now,
+        actor_id=actor_id,
     )
 
 def purge_expired_rate_limits(
